@@ -276,28 +276,105 @@
   <div class="topo">
 
     <div>
-      <h1>Panorama geral</h1>
+      <h1>Relatórios</h1>
 
       <p>
-        Indicadores de clientes, procedimentos,
-        faturamento e desempenho da equipe.
+        Indicadores financeiros, clientes,
+        procedimentos e desempenho da equipe.
       </p>
     </div>
 
+  </div>
+
+
+  <div class="relatorios-abas">
+
     <button
+      id="botaoRelatorioPanorama"
       type="button"
       class="principal"
-      onclick="carregarPanoramaRelatorios()"
+      onclick="abrirAbaRelatorios('panorama')"
     >
-      Atualizar
+      Panorama geral
+    </button>
+
+    <button
+      id="botaoRelatorioAnalise"
+      type="button"
+      onclick="abrirAbaRelatorios('analise')"
+    >
+      Análise de números
     </button>
 
   </div>
 
-  <div id="areaPanoramaRelatorios">
 
-    <div class="card">
-      Carregando painel...
+  <div id="abaRelatorioPanorama">
+
+    <div class="topo relatorios-topo-interno">
+
+      <div>
+        <h2>Panorama geral</h2>
+
+        <p>
+          Análise detalhada de um período específico.
+        </p>
+      </div>
+
+      <button
+        type="button"
+        class="principal"
+        onclick="carregarPanoramaRelatorios()"
+      >
+        Atualizar
+      </button>
+
+    </div>
+
+
+    <div id="areaPanoramaRelatorios">
+
+      <div class="card">
+        Carregando painel...
+      </div>
+
+    </div>
+
+  </div>
+
+
+  <div
+    id="abaRelatorioAnalise"
+    style="display:none;"
+  >
+
+    <div class="topo relatorios-topo-interno">
+
+      <div>
+        <h2>Análise de números</h2>
+
+        <p>
+          Comparação mensal dos resultados da empresa.
+        </p>
+      </div>
+
+      <button
+        type="button"
+        class="principal"
+        onclick="carregarAnaliseNumeros()"
+      >
+        Atualizar
+      </button>
+
+    </div>
+
+
+    <div id="areaAnaliseNumeros">
+
+      <div class="card">
+        Selecione a aba para carregar a análise anual.
+      </div>
+
     </div>
 
   </div>
