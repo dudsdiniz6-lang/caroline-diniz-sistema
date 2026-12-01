@@ -7975,6 +7975,30 @@ async function carregarComandas(){
       ?.toLowerCase()
       .trim() || "";
 
+  const dataInicial =
+  document.getElementById("comandaDataInicial")
+    ?.value || "";
+
+const dataFinal =
+  document.getElementById("comandaDataFinal")
+    ?.value || "";
+
+if(
+  dataInicial &&
+  dataFinal &&
+  dataInicial > dataFinal
+){
+  alert("A data inicial não pode ser maior que a data final.");
+  lista.innerHTML = "";
+  return;
+}
+
+let comandas = [];
+let inicioPagina = 0;
+const tamanhoPagina = 1000;
+
+while(true){
+
   let query = supabaseClient
     .from("comandas")
     .select(`
@@ -7990,16 +8014,47 @@ async function carregarComandas(){
       profissionais(nome),
       comanda_itens(descricao)
     `)
-    .order("data", { ascending:false })
-    .order("id", { ascending:false });
+    .eq("unidade_id", unidadeAtualId)
+    .order("data", {
+      ascending: false
+    })
+    .order("id", {
+      ascending: false
+    });
 
-  // SEM PESQUISA:
-  // carrega somente as 100 comandas mais recentes.
-  if(!busca){
-    query = query.limit(100);
+  if(dataInicial){
+    query = query.gte(
+      "data",
+      dataInicial
+    );
   }
 
-  const { data, error } = await query;
+  if(dataFinal){
+    query = query.lte(
+      "data",
+      dataFinal
+    );
+  }
+
+  // Sem período e sem pesquisa:
+  // abre apenas as 100 comandas mais recentes.
+  if(
+    !dataInicial &&
+    !dataFinal &&
+    !busca
+  ){
+    query = query.limit(100);
+  }else{
+    query = query.range(
+      inicioPagina,
+      inicioPagina + tamanhoPagina - 1
+    );
+  }
+
+  const {
+    data: paginaComandas,
+    error
+  } = await query;
 
   if(error){
 
@@ -8010,16 +8065,38 @@ async function carregarComandas(){
 
     lista.innerHTML = `
       <div class="card">
-        Erro ao carregar comandas.
+        Erro ao carregar comandas:
+        ${error.message || ""}
       </div>
     `;
 
     return;
   }
 
-  let comandas = data || [];
+  comandas.push(
+    ...(paginaComandas || [])
+  );
 
-  if(busca){
+  if(
+    !dataInicial &&
+    !dataFinal &&
+    !busca
+  ){
+    break;
+  }
+
+  if(
+    !paginaComandas ||
+    paginaComandas.length <
+      tamanhoPagina
+  ){
+    break;
+  }
+
+  inicioPagina += tamanhoPagina;
+}
+
+if(busca){
 
     comandas = comandas.filter(comanda => {
 
@@ -8167,6 +8244,38 @@ async function carregarComandas(){
 
   lista.innerHTML = html.join("");
 
+}
+
+function limparFiltrosComandas(){
+
+  const dataInicial =
+    document.getElementById(
+      "comandaDataInicial"
+    );
+
+  const dataFinal =
+    document.getElementById(
+      "comandaDataFinal"
+    );
+
+  const busca =
+    document.getElementById(
+      "buscaComanda"
+    );
+
+  if(dataInicial){
+    dataInicial.value = "";
+  }
+
+  if(dataFinal){
+    dataFinal.value = "";
+  }
+
+  if(busca){
+    busca.value = "";
+  }
+
+  carregarComandas();
 }
 
 function formatarDataComanda(data){
