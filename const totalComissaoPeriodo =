@@ -2624,7 +2624,9 @@ comandasValidas.forEach(comanda => {
 ========================= */
 
 let itens = [];
+let itensVendasServicos = [];
 let itensProdutos = [];
+let itensPacotes = [];
 
 // Serviços de execução já pagos.
 const idsBloqueados =
@@ -2720,6 +2722,43 @@ itens =
     return (
       pertenceAoProfissional &&
       !jaFoiPago
+    );
+
+   });
+
+
+// Serviços vendidos pelo profissional.
+itensVendasServicos =
+  todosItens.filter(item => {
+
+    const tipoItem =
+      String(item.tipo_item || "")
+        .trim()
+        .toUpperCase();
+
+    const vendedorCorreto =
+      item.vendedor_id != null &&
+      String(item.vendedor_id).trim() ===
+        String(profissionalId).trim();
+
+    const possuiComissao =
+      Number(
+        item.comissao_venda_percentual || 0
+      ) > 0 ||
+      Number(
+        item.comissao_venda_valor || 0
+      ) > 0;
+
+    const comissaoJaPaga =
+      vendasBloqueadas.servicos.has(
+        String(item.id)
+      );
+
+    return (
+      tipoItem !== "PRODUTO" &&
+      vendedorCorreto &&
+      possuiComissao &&
+      !comissaoJaPaga
     );
 
   });
@@ -2868,8 +2907,117 @@ itensProdutos =
           </tr>
         `;
 
-      }).join("");
-    let totalVendasProdutos = 0;
+          }).join("");
+
+
+let totalVendasServicos = 0;
+let totalComissaoVendasServicos = 0;
+
+const linhasVendasServicos =
+  itensVendasServicos.map(item => {
+
+    const comanda =
+      mapaComandas[item.comanda_id];
+
+    const nomeCliente =
+      mapaClientes[
+        comanda?.cliente_id
+      ] || "Cliente não informado";
+
+    const valorVenda =
+      Number(item.valor || 0);
+
+    const percentual =
+      Number(
+        item.comissao_venda_percentual || 0
+      );
+
+    const valorComissao =
+      Number(
+        item.comissao_venda_valor || 0
+      ) > 0
+        ? Number(
+            item.comissao_venda_valor
+          )
+        : Number(
+            (
+              valorVenda *
+              percentual /
+              100
+            ).toFixed(2)
+          );
+
+    totalVendasServicos +=
+      valorVenda;
+
+    totalComissaoVendasServicos +=
+      valorComissao;
+
+    return `
+      <tr style="border-top:1px solid #e5e5e5;">
+
+        <td style="padding:12px;">
+          ${
+            financeiroFormatarData(
+              comanda?.data
+            )
+          }
+        </td>
+
+        <td style="padding:12px;">
+          ${
+            financeiroEscaparHTML(
+              nomeCliente
+            )
+          }
+        </td>
+
+        <td style="padding:12px;">
+          ${
+            financeiroEscaparHTML(
+              item.descricao ||
+              "Serviço"
+            )
+          }
+        </td>
+
+        <td style="padding:12px;text-align:right;">
+          ${
+            financeiroFormatarMoeda(
+              valorVenda
+            )
+          }
+        </td>
+
+        <td style="padding:12px;text-align:center;">
+          ${
+            percentual.toLocaleString(
+              "pt-BR"
+            )
+          }%
+        </td>
+
+        <td
+          style="
+            padding:12px;
+            text-align:right;
+            font-weight:700;
+          "
+        >
+          ${
+            financeiroFormatarMoeda(
+              valorComissao
+            )
+          }
+        </td>
+
+      </tr>
+    `;
+
+  }).join("");
+
+
+let totalVendasProdutos = 0;
 let totalComissaoProdutos = 0;
 
 
@@ -2990,6 +3138,7 @@ const linhasProdutos =
 
 const totalComissaoPeriodo =
   totalComissao +
+  totalComissaoVendasServicos +
   totalComissaoProdutos;
 // =====================================
 // SALDO ANTERIOR DO PROFISSIONAL
