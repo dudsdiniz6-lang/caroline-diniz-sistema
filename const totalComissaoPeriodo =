@@ -3585,6 +3585,127 @@ ${pode("financeiro_profissionais_pagar") ? `
             }
 
 
+            <h3
+          style="
+            margin:32px 0 12px;
+            padding-top:22px;
+            border-top:1px solid #ddd;
+            font-size:18px;
+          "
+        >
+          Comissão pela venda de serviços
+        </h3>
+
+        ${
+          itensVendasServicos.length === 0
+            ? `
+              <div
+                style="
+                  padding:25px;
+                  text-align:center;
+                  border:1px solid #ddd;
+                  border-radius:8px;
+                "
+              >
+                Nenhuma comissão de venda de serviço encontrada neste período.
+              </div>
+            `
+            : `
+              <div style="overflow-x:auto;">
+
+                <table
+                  style="
+                    width:100%;
+                    border-collapse:collapse;
+                    min-width:720px;
+                  "
+                >
+
+                  <thead>
+                    <tr>
+                      <th style="padding:12px;text-align:left;">
+                        Data
+                      </th>
+
+                      <th style="padding:12px;text-align:left;">
+                        Cliente
+                      </th>
+
+                      <th style="padding:12px;text-align:left;">
+                        Serviço vendido
+                      </th>
+
+                      <th style="padding:12px;text-align:right;">
+                        Valor da venda
+                      </th>
+
+                      <th style="padding:12px;text-align:center;">
+                        Comissão
+                      </th>
+
+                      <th style="padding:12px;text-align:right;">
+                        Valor da comissão
+                      </th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    ${linhasVendasServicos}
+                  </tbody>
+
+                  <tfoot>
+                    <tr style="border-top:2px solid #222;">
+
+                      <td
+                        colspan="3"
+                        style="
+                          padding:14px 12px;
+                          font-weight:700;
+                        "
+                      >
+                        Total
+                      </td>
+
+                      <td
+                        style="
+                          padding:14px 12px;
+                          text-align:right;
+                          font-weight:700;
+                        "
+                      >
+                        ${
+                          financeiroFormatarMoeda(
+                            totalVendasServicos
+                          )
+                        }
+                      </td>
+
+                      <td></td>
+
+                      <td
+                        style="
+                          padding:14px 12px;
+                          text-align:right;
+                          font-weight:700;
+                        "
+                      >
+                        ${
+                          financeiroFormatarMoeda(
+                            totalComissaoVendasServicos
+                          )
+                        }
+                      </td>
+
+                    </tr>
+                  </tfoot>
+
+                </table>
+
+              </div>
+            `
+        }
+
+
         <h3
           style="
             margin:32px 0 12px;
