@@ -1727,6 +1727,100 @@ if(
     }
 
   };
+    /*
+  ==========================================
+  ABAS DO MÓDULO DE RELATÓRIOS
+  ==========================================
+  */
+
+  window.abrirAbaRelatorios =
+    function(aba){
+
+      const areaPanorama =
+        document.getElementById(
+          "abaRelatorioPanorama"
+        );
+
+      const areaAnalise =
+        document.getElementById(
+          "abaRelatorioAnalise"
+        );
+
+      const botaoPanorama =
+        document.getElementById(
+          "botaoRelatorioPanorama"
+        );
+
+      const botaoAnalise =
+        document.getElementById(
+          "botaoRelatorioAnalise"
+        );
+
+
+      if(
+        !areaPanorama ||
+        !areaAnalise
+      ){
+        return;
+      }
+
+
+      const mostrarAnalise =
+        aba === "analise";
+
+
+      areaPanorama.style.display =
+        mostrarAnalise
+          ? "none"
+          : "block";
+
+
+      areaAnalise.style.display =
+        mostrarAnalise
+          ? "block"
+          : "none";
+
+
+      botaoPanorama?.classList.toggle(
+        "principal",
+        !mostrarAnalise
+      );
+
+
+      botaoAnalise?.classList.toggle(
+        "principal",
+        mostrarAnalise
+      );
+
+
+      if(mostrarAnalise){
+
+        const area =
+          document.getElementById(
+            "areaAnaliseNumeros"
+          );
+
+
+        if(
+          area &&
+          area.dataset.carregado !== "true"
+        ){
+
+          area.innerHTML = `
+            <div class="card">
+              Preparando análise anual...
+            </div>
+          `;
+
+        }
+
+      }else{
+
+        instalarPanoramaRelatorios();
+
+      }
+
+    };
   window.instalarPanoramaRelatorios =
     instalarPanoramaRelatorios;
 
