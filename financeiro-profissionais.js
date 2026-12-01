@@ -897,10 +897,10 @@ const saldoAnterior =
     ultimoPagamento?.saldo_resultante || 0
   );
 
-          const comissao =
-            Number(
-              dadosComissao.valor || 0
-            );
+       const comissao =
+  Number(
+    dadosComissao.valor || 0
+  );
 
           const totalValesProfissional =
             Number(
@@ -2001,6 +2001,15 @@ const ultimoPagamentoPorProfissional = {};
               itens: [],
               primeiraData: null
             };
+          const dadosVenda =
+  vendasServicosPorProfissional[
+    profissional.id
+  ] || {
+    valor: 0,
+    quantidade: 0,
+    itens: [],
+    primeiraData: null
+  };
 
 
           const dadosVales =
@@ -2026,10 +2035,19 @@ const ultimoPagamentoPorProfissional = {};
             );
 
 
-          const comissao =
-            Number(
-              dadosComissao.valor || 0
-            );
+          const comissaoExecucao =
+  Number(
+    dadosComissao.valor || 0
+  );
+
+const comissaoVenda =
+  Number(
+    dadosVenda.valor || 0
+  );
+
+const comissao =
+  comissaoExecucao +
+  comissaoVenda;
 
 
           const totalValesProfissional =
@@ -2050,8 +2068,15 @@ const ultimoPagamentoPorProfissional = {};
           totalPagar += totalDevido;
 
 
-          const inicioPendente =
-            dadosComissao.primeiraData;
+          const datasPendentes = [
+  dadosComissao.primeiraData,
+  dadosVenda.primeiraData
+].filter(Boolean);
+
+const inicioPendente =
+  datasPendentes.length > 0
+    ? datasPendentes.sort()[0]
+    : null;
           financeiroSnapshotPagamento[String(profissional.id)] = {
   profissionalId: profissional.id,
   dataFim: dataFim,
@@ -2092,10 +2117,11 @@ const ultimoPagamentoPorProfissional = {};
                   </h3>
 
                   <small>
-                    ${
-                      dadosComissao.quantidade
-                    } serviço(s) ainda não pago(s)
-                  </small>
+  ${
+    dadosComissao.quantidade +
+    dadosVenda.quantidade
+  } comissão(ões) ainda não paga(s)
+</small>
 
                 </div>
 
@@ -4802,7 +4828,7 @@ const itensServicosPagamento =
   });
 
 
-const itensProdutosPagamento =
+const itensVendasPagamento =
   todosItens.filter(item => {
 
     const tipoItem =
@@ -4828,19 +4854,27 @@ const itensProdutosPagamento =
         String(item.id)
       );
 
-    return (
-      tipoItem === "PRODUTO" &&
-      vendidoPeloProfissional &&
-      possuiComissaoVenda &&
-      !vendaJaPaga
-    );
+  return (
+  vendidoPeloProfissional &&
+  possuiComissaoVenda &&
+  !vendaJaPaga
+);
 
   });
 
 
 itensProfissional = [
-  ...itensServicosPagamento,
-  ...itensProdutosPagamento
+  ...itensServicosPagamento.map(item => ({
+    ...item,
+    tipo_comissao_financeiro:
+      "EXECUCAO"
+  })),
+
+  ...itensVendasPagamento.map(item => ({
+    ...item,
+    tipo_comissao_financeiro:
+      "VENDA"
+  }))
 ];
 
 }
@@ -4854,33 +4888,31 @@ itensProfissional = [
     }
 
 
- const comissaoPeriodo =
+const comissaoPeriodo =
   itensProfissional.reduce(
     (total, item) => {
 
       const valor =
         Number(item.valor || 0);
 
-      const tipoItem =
-        String(item.tipo_item || "")
-          .trim()
-          .toUpperCase();
+      const tipoComissao =
+        item.tipo_comissao_financeiro;
 
-      if(tipoItem === "PRODUTO"){
+      if(tipoComissao === "VENDA"){
 
         const percentualVenda =
           Number(
             item.comissao_venda_percentual || 0
           );
 
-        const comissaoVendaSalva =
+        const valorVendaSalvo =
           Number(
             item.comissao_venda_valor || 0
           );
 
-        const comissaoProduto =
-          comissaoVendaSalva > 0
-            ? comissaoVendaSalva
+        const comissaoVenda =
+          valorVendaSalvo > 0
+            ? valorVendaSalvo
             : Number(
                 (
                   valor *
@@ -4889,25 +4921,24 @@ itensProfissional = [
                 ).toFixed(2)
               );
 
-        return total + comissaoProduto;
-
+        return total + comissaoVenda;
       }
 
-      const percentualServico =
+      const percentualExecucao =
         Number(
           item.comissao_percentual || 0
         );
 
-      const comissaoServico =
+      const comissaoExecucao =
         Number(
           (
             valor *
-            percentualServico /
+            percentualExecucao /
             100
           ).toFixed(2)
         );
 
-      return total + comissaoServico;
+          return total + comissaoExecucao;
 
     },
     0
@@ -5019,41 +5050,43 @@ const totalDevido =
   totalVales;
 
 
-    pagamentoComissaoAtual = {
-      profissionalId,
-      profissionalNome:
-        profissional.nome,
-      unidadeId:
-        profissional.unidade_id || null,
-      dataInicio,
-      dataFim,
-      comissaoPeriodo,
-      saldoAnterior,
-      totalVales,
-      totalDevido,
-      valesIds:
-        valesPendentes.map(
-          vale => vale.id
-        ),
-      itensIds:
-  itensProfissional
-    .filter(item =>
-      String(item.tipo_item || "")
-        .trim()
-        .toUpperCase() !== "PRODUTO"
-    )
-    .map(item => item.id),
+pagamentoComissaoAtual = {
+  profissionalId,
 
-vendasItensIds:
-  itensProfissional
-    .filter(item =>
-      String(item.tipo_item || "")
-        .trim()
-        .toUpperCase() === "PRODUTO"
-    )
-    .map(item => item.id)
-    };
+  profissionalNome:
+    profissional.nome,
 
+  unidadeId:
+    profissional.unidade_id || null,
+
+  dataInicio,
+  dataFim,
+  comissaoPeriodo,
+  saldoAnterior,
+  totalVales,
+  totalDevido,
+
+  valesIds:
+    valesPendentes.map(
+      vale => vale.id
+    ),
+
+  itensIds:
+    itensProfissional
+      .filter(item =>
+        item.tipo_comissao_financeiro ===
+        "EXECUCAO"
+      )
+      .map(item => item.id),
+
+  vendasItensIds:
+    itensProfissional
+      .filter(item =>
+        item.tipo_comissao_financeiro ===
+        "VENDA"
+      )
+      .map(item => item.id)
+};
 
     subtitulo.textContent =
       `${profissional.nome} — ${
@@ -5668,62 +5701,98 @@ const {
     }
 
 
-  const comissaoReal =
-  (itensValidos || [])
-    .reduce(
-      (total, item) => {
+ const mapaItensValidos =
+  new Map(
+    (itensValidos || []).map(
+      item => [
+        String(item.id),
+        item
+      ]
+    )
+  );
 
-        const valor =
-          Number(item.valor || 0);
 
-        const tipoItem =
-          String(item.tipo_item || "")
-            .trim()
-            .toUpperCase();
+const comissaoExecucaoReal =
+  itensIdsValidos.reduce(
+    (total, itemId) => {
 
-        if(tipoItem === "PRODUTO"){
-
-          const percentualVenda =
-            Number(
-              item.comissao_venda_percentual || 0
-            );
-
-          const valorVendaSalvo =
-            Number(
-              item.comissao_venda_valor || 0
-            );
-
-          const comissaoProduto =
-            valorVendaSalvo > 0
-              ? valorVendaSalvo
-              : Number(
-                  (
-                    valor *
-                    percentualVenda /
-                    100
-                  ).toFixed(2)
-                );
-
-          return total + comissaoProduto;
-
-        }
-
-        const percentualServico =
-          Number(
-            item.comissao_percentual || 0
-          );
-
-        return total + Number(
-          (
-            valor *
-            percentualServico /
-            100
-          ).toFixed(2)
+      const item =
+        mapaItensValidos.get(
+          String(itemId)
         );
 
-      },
-      0
-    );
+      if(!item){
+        return total;
+      }
+
+      const valor =
+        Number(item.valor || 0);
+
+      const percentual =
+        Number(
+          item.comissao_percentual || 0
+        );
+
+      return total + Number(
+        (
+          valor *
+          percentual /
+          100
+        ).toFixed(2)
+      );
+
+    },
+    0
+  );
+
+
+const comissaoVendaReal =
+  vendasItensIdsValidos.reduce(
+    (total, itemId) => {
+
+      const item =
+        mapaItensValidos.get(
+          String(itemId)
+        );
+
+      if(!item){
+        return total;
+      }
+
+      const valor =
+        Number(item.valor || 0);
+
+      const percentual =
+        Number(
+          item.comissao_venda_percentual || 0
+        );
+
+      const valorSalvo =
+        Number(
+          item.comissao_venda_valor || 0
+        );
+
+      const comissao =
+        valorSalvo > 0
+          ? valorSalvo
+          : Number(
+              (
+                valor *
+                percentual /
+                100
+              ).toFixed(2)
+            );
+
+      return total + comissao;
+
+    },
+    0
+  );
+
+
+const comissaoReal =
+  comissaoExecucaoReal +
+  comissaoVendaReal;
     /*
     ==================================================
     3. VALES
