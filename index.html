@@ -218,15 +218,58 @@
     <h1>Comandas</h1>
     <button class="principal" onclick="carregarComandas()">Atualizar</button>
   </div>
-<div class="filtros">
-  <input
-    id="buscaComanda"
-    placeholder="Pesquisar por cliente ou serviço..."
-    oninput="carregarComandas()"
+<div
+  class="filtros"
+  style="
+    display:flex;
+    gap:10px;
+    align-items:end;
+    flex-wrap:wrap;
+  "
+>
+  <div>
+    <label>Data inicial</label>
+    <input
+      id="comandaDataInicial"
+      type="date"
+    >
+  </div>
+
+  <div>
+    <label>Data final</label>
+    <input
+      id="comandaDataFinal"
+      type="date"
+    >
+  </div>
+
+  <div style="flex:1; min-width:240px;">
+    <label>Pesquisar</label>
+    <input
+      id="buscaComanda"
+      placeholder="Cliente, serviço ou número da comanda..."
+    >
+  </div>
+
+  <button
+    type="button"
+    class="principal"
+    onclick="carregarComandas()"
   >
+    Buscar comandas
+  </button>
+
+  <button
+    type="button"
+    onclick="limparFiltrosComandas()"
+  >
+    Limpar filtros
+  </button>
 </div>
-  <div id="listaComandas" class="cards"></div>
-</section>   
+
+<div id="listaComandas" class="cards"></div>
+
+</section>
 
 <section id="tela-relatorios" class="tela">
 
