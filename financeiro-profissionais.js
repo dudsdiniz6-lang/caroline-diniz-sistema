@@ -2798,9 +2798,88 @@ itensProdutos =
       !comissaoJaPaga
     );
 
-  });
+   });
 
 }
+
+
+// Busca pacotes vendidos pelo profissional.
+const {
+  data: pacotesVendidos,
+  error: erroPacotesVendidos
+} = await supabaseClient
+  .from("pacotes_clientes")
+  .select(`
+    id,
+    cliente_id,
+    pacote_id,
+    data_compra,
+    vendedor_id,
+    comissao_venda_percentual,
+    comissao_venda_valor,
+    ativo,
+    status,
+    clientes(nome),
+    pacotes(nome, valor)
+  `)
+  .eq(
+    "vendedor_id",
+    profissionalId
+  )
+  .gte(
+    "data_compra",
+    FINANCEIRO_PROFISSIONAIS_DATA_CORTE
+  )
+  .lte(
+    "data_compra",
+    dataFim
+  )
+  .order(
+    "data_compra",
+    {
+      ascending: true
+    }
+  );
+
+if(erroPacotesVendidos){
+  throw erroPacotesVendidos;
+}
+
+itensPacotes =
+  (pacotesVendidos || []).filter(item => {
+
+    const possuiComissao =
+      Number(
+        item.comissao_venda_percentual || 0
+      ) > 0 ||
+      Number(
+        item.comissao_venda_valor || 0
+      ) > 0;
+
+    const comissaoJaPaga =
+      vendasBloqueadas.pacotes.has(
+        String(item.id)
+      );
+
+    const status =
+      financeiroNormalizarStatus(
+        item.status
+      );
+
+    const cancelado =
+      [
+        "cancelado",
+        "cancelada"
+      ].includes(status);
+
+    return (
+      possuiComissao &&
+      !comissaoJaPaga &&
+      !cancelado
+    );
+
+  });
+
 
     let totalServicos = 0;
     let totalComissao = 0;
@@ -3133,13 +3212,122 @@ const linhasProdutos =
       </tr>
     `;
 
+   }).join("");
+
+
+let totalVendasPacotes = 0;
+let totalComissaoPacotes = 0;
+
+const linhasPacotes =
+  itensPacotes.map(item => {
+
+    const nomeCliente =
+      item.clientes?.nome ||
+      "Cliente não informado";
+
+    const nomePacote =
+      item.pacotes?.nome ||
+      "Pacote";
+
+    const valorVenda =
+      Number(
+        item.pacotes?.valor || 0
+      );
+
+    const percentual =
+      Number(
+        item.comissao_venda_percentual || 0
+      );
+
+    const valorComissao =
+      Number(
+        item.comissao_venda_valor || 0
+      ) > 0
+        ? Number(
+            item.comissao_venda_valor
+          )
+        : Number(
+            (
+              valorVenda *
+              percentual /
+              100
+            ).toFixed(2)
+          );
+
+    totalVendasPacotes +=
+      valorVenda;
+
+    totalComissaoPacotes +=
+      valorComissao;
+
+    return `
+      <tr style="border-top:1px solid #e5e5e5;">
+
+        <td style="padding:12px;">
+          ${
+            financeiroFormatarData(
+              item.data_compra
+            )
+          }
+        </td>
+
+        <td style="padding:12px;">
+          ${
+            financeiroEscaparHTML(
+              nomeCliente
+            )
+          }
+        </td>
+
+        <td style="padding:12px;">
+          ${
+            financeiroEscaparHTML(
+              nomePacote
+            )
+          }
+        </td>
+
+        <td style="padding:12px;text-align:right;">
+          ${
+            financeiroFormatarMoeda(
+              valorVenda
+            )
+          }
+        </td>
+
+        <td style="padding:12px;text-align:center;">
+          ${
+            percentual.toLocaleString(
+              "pt-BR"
+            )
+          }%
+        </td>
+
+        <td
+          style="
+            padding:12px;
+            text-align:right;
+            font-weight:700;
+          "
+        >
+          ${
+            financeiroFormatarMoeda(
+              valorComissao
+            )
+          }
+        </td>
+
+      </tr>
+    `;
+
   }).join("");
 
 
 const totalComissaoPeriodo =
   totalComissao +
   totalComissaoVendasServicos +
-  totalComissaoProdutos;
+  totalComissaoProdutos +
+  totalComissaoPacotes;
 // =====================================
 // SALDO ANTERIOR DO PROFISSIONAL
 // =====================================
@@ -3857,6 +4045,127 @@ ${pode("financeiro_profissionais_pagar") ? `
                 </tfoot>
 
               </table>
+            `
+        }
+
+
+        <h3
+          style="
+            margin:32px 0 12px;
+            padding-top:22px;
+            border-top:1px solid #ddd;
+            font-size:18px;
+          "
+        >
+          Comissão pela venda de pacotes
+        </h3>
+
+        ${
+          itensPacotes.length === 0
+            ? `
+              <div
+                style="
+                  padding:25px;
+                  text-align:center;
+                  border:1px solid #ddd;
+                  border-radius:8px;
+                "
+              >
+                Nenhuma comissão de venda de pacote encontrada neste período.
+              </div>
+            `
+            : `
+              <div style="overflow-x:auto;">
+
+                <table
+                  style="
+                    width:100%;
+                    border-collapse:collapse;
+                    min-width:720px;
+                  "
+                >
+
+                  <thead>
+                    <tr>
+                      <th style="padding:12px;text-align:left;">
+                        Data
+                      </th>
+
+                      <th style="padding:12px;text-align:left;">
+                        Cliente
+                      </th>
+
+                      <th style="padding:12px;text-align:left;">
+                        Pacote vendido
+                      </th>
+
+                      <th style="padding:12px;text-align:right;">
+                        Valor da venda
+                      </th>
+
+                      <th style="padding:12px;text-align:center;">
+                        Comissão
+                      </th>
+
+                      <th style="padding:12px;text-align:right;">
+                        Valor da comissão
+                      </th>
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    ${linhasPacotes}
+                  </tbody>
+
+                  <tfoot>
+                    <tr style="border-top:2px solid #222;">
+
+                      <td
+                        colspan="3"
+                        style="
+                          padding:14px 12px;
+                          font-weight:700;
+                        "
+                      >
+                        Total
+                      </td>
+
+                      <td
+                        style="
+                          padding:14px 12px;
+                          text-align:right;
+                          font-weight:700;
+                        "
+                      >
+                        ${
+                          financeiroFormatarMoeda(
+                            totalVendasPacotes
+                          )
+                        }
+                      </td>
+
+                      <td></td>
+
+                      <td
+                        style="
+                          padding:14px 12px;
+                          text-align:right;
+                          font-weight:700;
+                        "
+                      >
+                        ${
+                          financeiroFormatarMoeda(
+                            totalComissaoPacotes
+                          )
+                        }
+                      </td>
+
+                    </tr>
+                  </tfoot>
+
+                </table>
+
+              </div>
             `
         }
 
