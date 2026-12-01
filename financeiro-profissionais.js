@@ -5458,16 +5458,88 @@ itensProfissional = [
 
 }
 
-    if(itensProfissional.length === 0){
 
-      throw new Error(
-        "Não existem serviços pendentes de comissão neste período."
+const {
+  data: pacotesPagamentoResposta,
+  error: erroPacotesPagamento
+} = await supabaseClient
+  .from("pacotes_clientes")
+  .select(`
+    id,
+    data_compra,
+    vendedor_id,
+    comissao_venda_percentual,
+    comissao_venda_valor,
+    status,
+    pacotes(valor)
+  `)
+  .eq(
+    "vendedor_id",
+    profissionalId
+  )
+  .gte(
+    "data_compra",
+    FINANCEIRO_PROFISSIONAIS_DATA_CORTE
+  )
+  .lte(
+    "data_compra",
+    dataFim
+  );
+
+if(erroPacotesPagamento){
+  throw erroPacotesPagamento;
+}
+
+const pacotesPagamento =
+  (pacotesPagamentoResposta || [])
+    .filter(item => {
+
+      const possuiComissao =
+        Number(
+          item.comissao_venda_percentual || 0
+        ) > 0 ||
+        Number(
+          item.comissao_venda_valor || 0
+        ) > 0;
+
+      const jaFoiPago =
+        vendasBloqueadas.pacotes.has(
+          String(item.id)
+        );
+
+      const status =
+        financeiroNormalizarStatus(
+          item.status
+        );
+
+      const cancelado =
+        [
+          "cancelado",
+          "cancelada"
+        ].includes(status);
+
+      return (
+        possuiComissao &&
+        !jaFoiPago &&
+        !cancelado
       );
 
-    }
+    });
 
 
-const comissaoPeriodo =
+if(
+  itensProfissional.length === 0 &&
+  pacotesPagamento.length === 0
+){
+
+  throw new Error(
+    "Não existem comissões pendentes neste período."
+  );
+
+}
+
+
+const comissaoItensPeriodo =
   itensProfissional.reduce(
     (total, item) => {
 
@@ -5520,8 +5592,51 @@ const comissaoPeriodo =
           return total + comissaoExecucao;
 
     },
+       0
+  );
+
+
+const comissaoPacotesPeriodo =
+  pacotesPagamento.reduce(
+    (total, item) => {
+
+      const valorVenda =
+        Number(
+          item.pacotes?.valor || 0
+        );
+
+      const percentual =
+        Number(
+          item.comissao_venda_percentual || 0
+        );
+
+      const valorSalvo =
+        Number(
+          item.comissao_venda_valor || 0
+        );
+
+      const valorComissao =
+        valorSalvo > 0
+          ? valorSalvo
+          : Number(
+              (
+                valorVenda *
+                percentual /
+                100
+              ).toFixed(2)
+            );
+
+      return total + valorComissao;
+
+    },
     0
   );
+
+
+const comissaoPeriodo =
+  comissaoItensPeriodo +
+  comissaoPacotesPeriodo;
+
 
 const {
   data: ultimoPagamento,
@@ -5658,13 +5773,18 @@ pagamentoComissaoAtual = {
       )
       .map(item => item.id),
 
-  vendasItensIds:
+    vendasItensIds:
     itensProfissional
       .filter(item =>
         item.tipo_comissao_financeiro ===
         "VENDA"
       )
-      .map(item => item.id)
+      .map(item => item.id),
+
+  pacotesIds:
+    pacotesPagamento.map(
+      item => item.id
+    )
 };
 
     subtitulo.textContent =
@@ -6178,9 +6298,21 @@ const vendasIdsOriginais = [
   )
 ];
 
+const pacotesIdsOriginais = [
+  ...new Set(
+    (
+      pagamentoComissaoAtual.pacotesIds ||
+      []
+    )
+      .filter(Boolean)
+      .map(String)
+  )
+];
+
 if(
   idsOriginais.length === 0 &&
-  vendasIdsOriginais.length === 0
+  vendasIdsOriginais.length === 0 &&
+  pacotesIdsOriginais.length === 0
 ){
   throw new Error(
     "Não existem comissões pendentes para este pagamento."
@@ -6241,9 +6373,27 @@ if(
   );
 }
 
+const pacotesIdsValidos =
+  pacotesIdsOriginais.filter(
+    id =>
+      !vendasJaPagas.pacotes.has(
+        String(id)
+      )
+  );
+
+if(
+  pacotesIdsValidos.length !==
+  pacotesIdsOriginais.length
+){
+  throw new Error(
+    "Uma ou mais comissões de pacotes já foram pagas em outro fechamento. Atualize o financeiro e confira novamente."
+  );
+}
+
 if(
   itensIdsValidos.length === 0 &&
-  vendasItensIdsValidos.length === 0
+  vendasItensIdsValidos.length === 0 &&
+  pacotesIdsValidos.length === 0
 ){
   throw new Error(
     "Todas as comissões desta tela já foram incluídas em pagamentos anteriores."
@@ -6368,10 +6518,76 @@ const comissaoVendaReal =
     0
   );
 
+let pacotesValidos = [];
+
+if(pacotesIdsValidos.length > 0){
+
+  const {
+    data: pacotesValidosResposta,
+    error: erroPacotesValidos
+  } = await supabaseClient
+    .from("pacotes_clientes")
+    .select(`
+      id,
+      comissao_venda_percentual,
+      comissao_venda_valor,
+      pacotes(valor)
+    `)
+    .in(
+      "id",
+      pacotesIdsValidos
+    );
+
+  if(erroPacotesValidos){
+    throw erroPacotesValidos;
+  }
+
+  pacotesValidos =
+    pacotesValidosResposta || [];
+}
+
+
+const comissaoPacotesReal =
+  pacotesValidos.reduce(
+    (total, item) => {
+
+      const valorVenda =
+        Number(
+          item.pacotes?.valor || 0
+        );
+
+      const percentual =
+        Number(
+          item.comissao_venda_percentual || 0
+        );
+
+      const valorSalvo =
+        Number(
+          item.comissao_venda_valor || 0
+        );
+
+      const valorComissao =
+        valorSalvo > 0
+          ? valorSalvo
+          : Number(
+              (
+                valorVenda *
+                percentual /
+                100
+              ).toFixed(2)
+            );
+
+      return total + valorComissao;
+
+    },
+    0
+  );
+
 
 const comissaoReal =
   comissaoExecucaoReal +
-  comissaoVendaReal;
+  comissaoVendaReal +
+  comissaoPacotesReal;
     /*
     ==================================================
     3. VALES
@@ -7142,10 +7358,153 @@ if(vendasItensIdsValidos.length > 0){
 
 /*
 ==================================================
-VINCULA OS VALES AO PAGAMENTO
+VINCULA AS COMISSÕES DE VENDAS DE PACOTES
 ==================================================
 */
 
+if(pacotesIdsValidos.length > 0){
+
+  const vinculosPacotes =
+    pacotesIdsValidos.map(
+      pacoteClienteId => ({
+
+        pagamento_id:
+          pagamentoCriadoId,
+
+        origem_tipo:
+          "PACOTE",
+
+        comanda_item_id:
+          null,
+
+        pacote_cliente_id:
+          pacoteClienteId
+
+      })
+    );
+
+  const {
+    error: erroVincularPacotes
+  } = await supabaseClient
+    .from(
+      "comissoes_vendas_pagamentos_itens"
+    )
+    .insert(
+      vinculosPacotes
+    );
+
+  if(erroVincularPacotes){
+
+    await supabaseClient
+      .from("comissoes_pagamentos_itens")
+      .delete()
+      .eq(
+        "pagamento_id",
+        pagamentoCriadoId
+      );
+
+    await supabaseClient
+      .from(
+        "comissoes_vendas_pagamentos_itens"
+      )
+      .delete()
+      .eq(
+        "pagamento_id",
+        pagamentoCriadoId
+      );
+
+    await supabaseClient
+      .from("comissoes_pagamentos")
+      .delete()
+      .eq(
+        "id",
+        pagamentoCriadoId
+      );
+
+    throw erroVincularPacotes;
+  }
+
+
+  const {
+    data: pacotesConfirmados,
+    error: erroConfirmarPacotes
+  } = await supabaseClient
+    .from(
+      "comissoes_vendas_pagamentos_itens"
+    )
+    .select("pacote_cliente_id")
+    .eq(
+      "pagamento_id",
+      pagamentoCriadoId
+    )
+    .eq(
+      "origem_tipo",
+      "PACOTE"
+    );
+
+  if(erroConfirmarPacotes){
+    throw erroConfirmarPacotes;
+  }
+
+  const idsPacotesConfirmados =
+    new Set(
+      (pacotesConfirmados || [])
+        .map(item =>
+          String(
+            item.pacote_cliente_id
+          )
+        )
+    );
+
+  const todosPacotesVinculados =
+    pacotesIdsValidos.every(
+      id =>
+        idsPacotesConfirmados.has(
+          String(id)
+        )
+    );
+
+  if(!todosPacotesVinculados){
+
+    await supabaseClient
+      .from("comissoes_pagamentos_itens")
+      .delete()
+      .eq(
+        "pagamento_id",
+        pagamentoCriadoId
+      );
+
+    await supabaseClient
+      .from(
+        "comissoes_vendas_pagamentos_itens"
+      )
+      .delete()
+      .eq(
+        "pagamento_id",
+        pagamentoCriadoId
+      );
+
+    await supabaseClient
+      .from("comissoes_pagamentos")
+      .delete()
+      .eq(
+        "id",
+        pagamentoCriadoId
+      );
+
+    throw new Error(
+      "O pagamento não foi concluído porque as comissões dos pacotes não foram vinculadas."
+    );
+  }
+
+}
+
+
+/*
+==================================================
+VINCULA OS VALES AO PAGAMENTO
+==================================================
+*/
 if(valesIdsValidos.length > 0){
 
   const {
