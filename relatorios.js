@@ -1735,6 +1735,194 @@ if(
 
   window.abrirAbaRelatorios =
     function(aba){
+        /*
+  ==========================================
+  ANÁLISE ANUAL DE NÚMEROS
+  ==========================================
+  */
+
+  window.carregarAnaliseNumeros =
+    async function(){
+
+      const area =
+        document.getElementById(
+          "areaAnaliseNumeros"
+        );
+
+      if(!area){
+        return;
+      }
+
+
+      const anoAtual =
+        new Date().getFullYear();
+
+      const campoAno =
+        document.getElementById(
+          "analiseNumerosAno"
+        );
+
+      const anoSelecionado =
+        Number(campoAno?.value || anoAtual);
+
+
+      const anosDisponiveis = [];
+
+      for(
+        let ano = anoAtual;
+        ano >= anoAtual - 5;
+        ano--
+      ){
+        anosDisponiveis.push(ano);
+      }
+
+
+      const meses = [
+        "Janeiro",
+        "Fevereiro",
+        "Março",
+        "Abril",
+        "Maio",
+        "Junho",
+        "Julho",
+        "Agosto",
+        "Setembro",
+        "Outubro",
+        "Novembro",
+        "Dezembro"
+      ];
+
+
+      const indicadores = [
+        "Faturamento bruto",
+        "Comissões",
+        "Valor líquido",
+        "Ticket médio por visita",
+        "Clientes atendidos",
+        "Novas clientes",
+        "Clientes reativadas",
+        "Procedimentos realizados",
+        "Pacotes vendidos",
+        "Produtos vendidos",
+        "Cancelamentos e faltas",
+        "Ocupação da agenda"
+      ];
+
+
+      area.dataset.carregado = "true";
+
+
+      area.innerHTML = `
+
+        <div class="relatorios-filtros analise-filtro-ano">
+
+          <div>
+            <label>Ano da análise</label>
+
+            <select id="analiseNumerosAno">
+
+              ${anosDisponiveis.map(ano => `
+                <option
+                  value="${ano}"
+                  ${
+                    ano === anoSelecionado
+                      ? "selected"
+                      : ""
+                  }
+                >
+                  ${ano}
+                </option>
+              `).join("")}
+
+            </select>
+          </div>
+
+
+          <div class="relatorios-filtro-botao">
+
+            <button
+              type="button"
+              class="principal"
+              onclick="carregarAnaliseNumeros()"
+            >
+              Carregar ano
+            </button>
+
+          </div>
+
+        </div>
+
+
+        <div class="relatorio-bloco">
+
+          <div class="relatorio-bloco-cabecalho">
+
+            <div>
+              <h2>Comparativo mensal</h2>
+
+              <small>
+                Resultados de janeiro a dezembro de
+                ${anoSelecionado}
+              </small>
+            </div>
+
+          </div>
+
+
+          <div class="relatorio-tabela-container">
+
+            <table
+              class="
+                relatorio-tabela
+                analise-tabela-anual
+              "
+            >
+
+              <thead>
+                <tr>
+                  <th>Indicador</th>
+
+                  ${meses.map(mes => `
+                    <th class="numero">
+                      ${mes}
+                    </th>
+                  `).join("")}
+
+                </tr>
+              </thead>
+
+
+              <tbody>
+
+                ${indicadores.map(indicador => `
+                  <tr>
+
+                    <td>
+                      <strong>
+                        ${indicador}
+                      </strong>
+                    </td>
+
+                    ${meses.map(() => `
+                      <td class="numero">
+                        —
+                      </td>
+                    `).join("")}
+
+                  </tr>
+                `).join("")}
+
+              </tbody>
+
+            </table>
+
+          </div>
+
+        </div>
+
+      `;
+
+    };
 
       const areaPanorama =
         document.getElementById(
@@ -1793,26 +1981,9 @@ if(
       );
 
 
-      if(mostrarAnalise){
+          if(mostrarAnalise){
 
-        const area =
-          document.getElementById(
-            "areaAnaliseNumeros"
-          );
-
-
-        if(
-          area &&
-          area.dataset.carregado !== "true"
-        ){
-
-          area.innerHTML = `
-            <div class="card">
-              Preparando análise anual...
-            </div>
-          `;
-
-        }
+        carregarAnaliseNumeros();
 
       }else{
 
