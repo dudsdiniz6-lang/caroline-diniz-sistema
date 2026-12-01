@@ -6827,7 +6827,37 @@ async function confirmarVendaPacote(pacoteId){
     return;
   }
 
-  const comanda = comandaResp.data;
+    const comanda = comandaResp.data;
+
+
+  // LIGA O PACOTE DA CLIENTE À COMANDA DA VENDA
+  const {
+    error: erroVincularPacoteComanda
+  } = await supabaseClient
+    .from("pacotes_clientes")
+    .update({
+      comanda_id:
+        comanda.id
+    })
+    .eq(
+      "id",
+      pacoteCliente.id
+    );
+
+  if(erroVincularPacoteComanda){
+
+    console.error(
+      "Erro ao vincular pacote à comanda:",
+      erroVincularPacoteComanda
+    );
+
+    alert(
+      "A venda foi criada, mas ocorreu um erro ao vincular o pacote à comanda: " +
+      erroVincularPacoteComanda.message
+    );
+
+    return;
+  }
 
 
   // =========================
@@ -10469,10 +10499,80 @@ if(servicosCancelados.length > 0){
       cancelada: true,
       cancelada_em: agora,
       motivo_cancelamento: motivo
-    })
+       })
     .in("id", idsComandas);
 
-  await supabaseClient
+
+/*
+==========================================
+CANCELA OS PACOTES VINCULADOS ÀS COMANDAS
+==========================================
+*/
+
+const {
+  data: pacotesCanceladosPelaComanda,
+  error: erroCancelarPacotesComanda
+} = await supabaseClient
+  .from("pacotes_clientes")
+  .update({
+    status: "Cancelado",
+    ativo: false,
+    cancelado_em: agora,
+    motivo_cancelamento:
+      motivo || "Comanda cancelada"
+  })
+  .in(
+    "comanda_id",
+    idsComandas
+  )
+  .select("id");
+
+if(erroCancelarPacotesComanda){
+
+  console.error(
+    "Erro ao cancelar pacote vinculado à comanda:",
+    erroCancelarPacotesComanda
+  );
+
+  alert(
+    "A comanda foi cancelada, mas ocorreu um erro ao cancelar o pacote: " +
+    erroCancelarPacotesComanda.message
+  );
+
+}
+
+const idsPacotesCancelados =
+  (pacotesCanceladosPelaComanda || [])
+    .map(item => item.id)
+    .filter(Boolean);
+
+if(idsPacotesCancelados.length > 0){
+
+  const {
+    error: erroCancelarSaldosPacote
+  } = await supabaseClient
+    .from("pacotes_saldos")
+    .update({
+      cancelado: true,
+      cancelado_em: agora
+    })
+    .in(
+      "pacote_cliente_id",
+      idsPacotesCancelados
+    );
+
+  if(erroCancelarSaldosPacote){
+
+    console.error(
+      "Erro ao cancelar saldos do pacote:",
+      erroCancelarSaldosPacote
+    );
+
+  }
+
+}
+
+
 /*
 ==========================================
 DEVOLVE AO ESTOQUE OS PRODUTOS CANCELADOS
