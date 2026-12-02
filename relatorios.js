@@ -1735,195 +1735,6 @@ if(
 
   window.abrirAbaRelatorios =
     function(aba){
-        /*
-  ==========================================
-  ANÁLISE ANUAL DE NÚMEROS
-  ==========================================
-  */
-
-  window.carregarAnaliseNumeros =
-    async function(){
-
-      const area =
-        document.getElementById(
-          "areaAnaliseNumeros"
-        );
-
-      if(!area){
-        return;
-      }
-
-
-      const anoAtual =
-        new Date().getFullYear();
-
-      const campoAno =
-        document.getElementById(
-          "analiseNumerosAno"
-        );
-
-      const anoSelecionado =
-        Number(campoAno?.value || anoAtual);
-
-
-      const anosDisponiveis = [];
-
-      for(
-        let ano = anoAtual;
-        ano >= anoAtual - 5;
-        ano--
-      ){
-        anosDisponiveis.push(ano);
-      }
-
-
-      const meses = [
-        "Janeiro",
-        "Fevereiro",
-        "Março",
-        "Abril",
-        "Maio",
-        "Junho",
-        "Julho",
-        "Agosto",
-        "Setembro",
-        "Outubro",
-        "Novembro",
-        "Dezembro"
-      ];
-
-
-      const indicadores = [
-        "Faturamento bruto",
-        "Comissões",
-        "Valor líquido",
-        "Ticket médio por visita",
-        "Clientes atendidos",
-        "Novas clientes",
-        "Clientes reativadas",
-        "Procedimentos realizados",
-        "Pacotes vendidos",
-        "Produtos vendidos",
-        "Cancelamentos e faltas",
-        "Ocupação da agenda"
-      ];
-
-
-      area.dataset.carregado = "true";
-
-
-      area.innerHTML = `
-
-        <div class="relatorios-filtros analise-filtro-ano">
-
-          <div>
-            <label>Ano da análise</label>
-
-            <select id="analiseNumerosAno">
-
-              ${anosDisponiveis.map(ano => `
-                <option
-                  value="${ano}"
-                  ${
-                    ano === anoSelecionado
-                      ? "selected"
-                      : ""
-                  }
-                >
-                  ${ano}
-                </option>
-              `).join("")}
-
-            </select>
-          </div>
-
-
-          <div class="relatorios-filtro-botao">
-
-            <button
-              type="button"
-              class="principal"
-              onclick="carregarAnaliseNumeros()"
-            >
-              Carregar ano
-            </button>
-
-          </div>
-
-        </div>
-
-
-        <div class="relatorio-bloco">
-
-          <div class="relatorio-bloco-cabecalho">
-
-            <div>
-              <h2>Comparativo mensal</h2>
-
-              <small>
-                Resultados de janeiro a dezembro de
-                ${anoSelecionado}
-              </small>
-            </div>
-
-          </div>
-
-
-          <div class="relatorio-tabela-container">
-
-            <table
-              class="
-                relatorio-tabela
-                analise-tabela-anual
-              "
-            >
-
-              <thead>
-                <tr>
-                  <th>Indicador</th>
-
-                  ${meses.map(mes => `
-                    <th class="numero">
-                      ${mes}
-                    </th>
-                  `).join("")}
-
-                </tr>
-              </thead>
-
-
-              <tbody>
-
-                ${indicadores.map(indicador => `
-                  <tr>
-
-                    <td>
-                      <strong>
-                        ${indicador}
-                      </strong>
-                    </td>
-
-                    ${meses.map(() => `
-                      <td class="numero">
-                        —
-                      </td>
-                    `).join("")}
-
-                  </tr>
-                `).join("")}
-
-              </tbody>
-
-            </table>
-
-          </div>
-
-        </div>
-
-      `;
-
-    };
-
       const areaPanorama =
         document.getElementById(
           "abaRelatorioPanorama"
@@ -1983,7 +1794,7 @@ if(
 
           if(mostrarAnalise){
 
-        carregarAnaliseNumeros();
+        window.carregarAnaliseNumeros();
 
       }else{
 
@@ -2017,6 +1828,7 @@ if(
 (() => {
   const key = 'caroline-analise-financeira-v1';
   const pending = key + '-pending';
+  const savedEmail = key + '-email';
   let client;
   let callback;
   const authClient = () => client || (client = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
@@ -2052,6 +1864,28 @@ if(
       try { await ready(); } catch { callbackFailed = true; }
       const { data: { session } } = await authClient().auth.getSession();
       if (!session) {
+        const email = localStorage.getItem(savedEmail);
+        if (email && !callbackFailed) {
+          area.innerHTML = '<form class="relatorios-filtros"><div><label for="analise-senha">Senha da análise</label><input id="analise-senha" type="password" autocomplete="current-password" required></div><div><button class="principal" type="submit">Entrar na análise</button> <button type="button" data-recuperar>Usar link por e-mail</button><p role="status"></p></div></form>';
+          const form = area.querySelector('form');
+          const status = form.querySelector('[role="status"]');
+          form.querySelector('[data-recuperar]').onclick = () => { localStorage.removeItem(savedEmail); window.carregarAnaliseNumeros(); };
+          form.onsubmit = async event => {
+            event.preventDefault();
+            const input = form.querySelector('input');
+            const password = input.value;
+            input.value = '';
+            const button = form.querySelector('[type="submit"]');
+            button.disabled = true;
+            try {
+              const { error } = await authClient().auth.signInWithPassword({ email, password });
+              if (error) throw error;
+              await window.carregarAnaliseNumeros();
+            } catch { status.textContent = 'Não foi possível entrar. Confira a senha ou use o link por e-mail.'; }
+            finally { button.disabled = false; }
+          };
+          return;
+        }
         area.innerHTML = '<form class="relatorios-filtros"><div><label for="analise-email-gestora">E-mail da gestora</label><input id="analise-email-gestora" type="email" autocomplete="email" required></div><div><button class="principal" type="submit">Enviar link de acesso</button><p role="status"></p></div></form>';
         const form = area.querySelector('form');
         const message = form.querySelector('[role="status"]');
@@ -2077,8 +1911,29 @@ if(
       if (error) throw error;
       const options = Array.from({ length: current - 1999 }, (_, i) => current - i).map(y => '<option value="' + y + '"' + (y === year ? ' selected' : '') + '>' + y + '</option>').join('');
       const rows = (data || []).map(r => '<tr><th scope="row">' + month.format(new Date(Date.UTC(2026, Number(r.mes) - 1, 1))) + '</th><td class="numero">' + showMoney(r.total_original) + '</td><td class="numero">' + (r.sessoes_retiradas == null ? '—' : Number(r.sessoes_retiradas)) + '</td><td class="numero">' + showMoney(r.valor_retirado) + '</td><td class="numero">' + showMoney(r.faturamento_ajustado_provisorio) + '</td></tr>').join('');
-      area.innerHTML = '<div class="relatorios-filtros"><div><label for="analise-ano-gestora">Ano</label><select id="analise-ano-gestora">' + options + '</select></div><div><button type="button" data-sair-analise>Sair da análise</button></div></div><div class="relatorio-bloco"><div class="relatorio-bloco-cabecalho"><h2>Faturamento anual ajustado — provisório</h2></div><p>Comandas faturadas, inclusive a receber. O ajuste retira o valor das sessões de pacote identificadas; registros antigos e comandas mistas podem exigir revisão.</p><div class="relatorio-tabela-container"><table class="relatorio-tabela"><thead><tr><th>Mês</th><th>Total registrado</th><th>Sessões retiradas</th><th>Valor retirado</th><th>Faturamento ajustado</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+      area.innerHTML = '<div class="relatorios-filtros"><div><label for="analise-ano-gestora">Ano</label><select id="analise-ano-gestora">' + options + '</select></div><div><button type="button" data-sair-analise>Sair da análise</button> <button type="button" data-senha-analise>Criar ou alterar senha da análise</button></div></div><div data-form-senha></div><div class="relatorio-bloco"><div class="relatorio-bloco-cabecalho"><h2>Faturamento anual ajustado — provisório</h2></div><p>Comandas faturadas, inclusive a receber. O ajuste retira o valor das sessões de pacote identificadas; registros antigos e comandas mistas podem exigir revisão.</p><div class="relatorio-tabela-container"><table class="relatorio-tabela"><thead><tr><th>Mês</th><th>Total registrado</th><th>Sessões retiradas</th><th>Valor retirado</th><th>Faturamento ajustado</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
       area.querySelector('select').onchange = window.carregarAnaliseNumeros;
+      area.querySelector('[data-senha-analise]').onclick = () => {
+        const box = area.querySelector('[data-form-senha]');
+        box.innerHTML = '<form class="relatorios-filtros"><div><label for="analise-nova-senha">Nova senha da análise</label><input id="analise-nova-senha" type="password" autocomplete="new-password" minlength="12" required></div><div><button class="principal" type="submit">Salvar nova senha</button><p role="status"></p></div></form>';
+        const form = box.querySelector('form');
+        form.onsubmit = async event => {
+          event.preventDefault();
+          const input = form.querySelector('input');
+          const password = input.value;
+          input.value = '';
+          const status = form.querySelector('[role="status"]');
+          const button = form.querySelector('button');
+          button.disabled = true;
+          try {
+            const { error } = await authClient().auth.updateUser({ password });
+            if (error) throw error;
+            localStorage.setItem(savedEmail, session.user.email);
+            status.textContent = 'Senha salva. Neste navegador, o próximo acesso pedirá só a senha.';
+          } catch { status.textContent = 'Não foi possível salvar. Confirme seu acesso pelo e-mail e tente novamente.'; }
+          finally { button.disabled = false; }
+        };
+      };
       area.querySelector('[data-sair-analise]').onclick = async () => {
         area.replaceChildren();
         await authClient().auth.signOut({ scope: 'local' });
