@@ -1853,6 +1853,7 @@ if(
   const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
   const month = new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'UTC' });
   const showMoney = value => value == null ? '—' : money.format(Number(value));
+  let usarLinkAnalise = false;
   window.carregarAnaliseNumeros = async () => {
     const area = document.getElementById('areaAnaliseNumeros');
     if (!area) return;
@@ -1865,30 +1866,33 @@ if(
       const { data: { session } } = await authClient().auth.getSession();
       if (!session) {
         const email = localStorage.getItem(savedEmail);
-        if (email && !callbackFailed) {
-          area.innerHTML = '<form class="relatorios-filtros"><div><label for="analise-senha">Senha da análise</label><input id="analise-senha" type="password" autocomplete="current-password" required></div><div><button class="principal" type="submit">Entrar na análise</button> <button type="button" data-recuperar>Usar link por e-mail</button><p role="status"></p></div></form>';
+        if (!usarLinkAnalise) {
+          area.innerHTML = '<form class="relatorios-filtros">' + (email ? '' : '<div><label for="analise-login-email">E-mail da gestora (primeiro acesso)</label><input id="analise-login-email" type="email" autocomplete="username" required></div>') + '<div><label for="analise-senha">Senha da análise</label><input id="analise-senha" type="password" autocomplete="current-password" required></div><div><button class="principal" type="submit">Entrar na análise</button> <button type="button" data-recuperar>Usar link por e-mail</button><p role="status"></p></div></form>';
           const form = area.querySelector('form');
           const status = form.querySelector('[role="status"]');
-          form.querySelector('[data-recuperar]').onclick = () => { localStorage.removeItem(savedEmail); window.carregarAnaliseNumeros(); };
+          form.querySelector('[data-recuperar]').onclick = () => { usarLinkAnalise = true; window.carregarAnaliseNumeros(); };
           form.onsubmit = async event => {
             event.preventDefault();
-            const input = form.querySelector('input');
+            const input = form.querySelector('#analise-senha');
+            const loginEmail = email || form.querySelector('#analise-login-email').value.trim();
             const password = input.value;
             input.value = '';
             const button = form.querySelector('[type="submit"]');
             button.disabled = true;
             try {
-              const { error } = await authClient().auth.signInWithPassword({ email, password });
+              const { error } = await authClient().auth.signInWithPassword({ email: loginEmail, password });
               if (error) throw error;
+              try { localStorage.setItem(savedEmail, loginEmail); } catch {}
               await window.carregarAnaliseNumeros();
             } catch { status.textContent = 'Não foi possível entrar. Confira a senha ou use o link por e-mail.'; }
             finally { button.disabled = false; }
           };
           return;
         }
-        area.innerHTML = '<form class="relatorios-filtros"><div><label for="analise-email-gestora">E-mail da gestora</label><input id="analise-email-gestora" type="email" autocomplete="email" required></div><div><button class="principal" type="submit">Enviar link de acesso</button><p role="status"></p></div></form>';
+        area.innerHTML = '<form class="relatorios-filtros"><div><label for="analise-email-gestora">E-mail da gestora</label><input id="analise-email-gestora" type="email" autocomplete="email" required></div><div><button class="principal" type="submit">Enviar link de acesso</button> <button type="button" data-voltar-senha>Entrar com senha</button><p role="status"></p></div></form>';
         const form = area.querySelector('form');
         const message = form.querySelector('[role="status"]');
+        form.querySelector('[data-voltar-senha]').onclick = () => { usarLinkAnalise = false; window.carregarAnaliseNumeros(); };
         if (callbackFailed) message.textContent = 'Não foi possível confirmar o link. Peça um novo e abra neste mesmo navegador.';
         form.onsubmit = async event => {
           event.preventDefault();
