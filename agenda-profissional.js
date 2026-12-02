@@ -7,6 +7,7 @@
     abrir.type = 'button';
     abrir.dataset.agendaProfissional = '';
     abrir.textContent = 'Agenda por profissional';
+    abrir.hidden = true;
     topo.append(abrir);
     const painel = document.createElement('dialog');
     painel.setAttribute('aria-labelledby', 'agenda-prof-titulo');
@@ -24,7 +25,22 @@
     const inicioMes = (d,n=0) => new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+n,1));
     const hoje = () => dia(formatarDataISO(new Date()));
     let ref, pessoas = [], pedido = 0;
-    const permitido = id => pode('agenda_visualizar') && (!pode('agenda_ver_propria') || pode('agenda_ver_todos') || String(usuarioLogado?.profissional_id) === String(id));
+    const podeAbrir = () => Boolean(usuarioLogado && pode('agenda_visualizar') &&
+      (pode('agenda_ver_todos') || (pode('agenda_ver_propria') && usuarioLogado.profissional_id != null)));
+    const permitido = id => podeAbrir() && (pode('agenda_ver_todos') || String(usuarioLogado.profissional_id) === String(id));
+    const atualizarAtalho = () => {
+      abrir.hidden = !podeAbrir();
+      abrir.style.display = abrir.hidden ? 'none' : '';
+      if (abrir.hidden && painel.open) painel.close();
+    };
+    const carregarAgendaDiaria = window.carregarAgenda;
+    if (typeof carregarAgendaDiaria === 'function') {
+      window.carregarAgenda = function (...args) {
+        atualizarAtalho();
+        return carregarAgendaDiaria.apply(this, args);
+      };
+    }
+    atualizarAtalho();
     const buscar = async () => {
       const numero = ++pedido, id = pessoa.value;
       cal.replaceChildren();
@@ -95,7 +111,7 @@
       }
     };
     abrir.onclick = async () => {
-      if (!pode('agenda_visualizar') || painel.open) return;
+      if (!podeAbrir() || painel.open) return;
       const anterior = pessoa.value;
       ref = dia(formatarDataISO(dataAgenda));
       pessoa.replaceChildren(); cal.replaceChildren(); el('periodo').textContent='';
