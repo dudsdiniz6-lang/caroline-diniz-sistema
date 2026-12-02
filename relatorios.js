@@ -2011,3 +2011,99 @@ if(
 
 
 })();
+
+
+// Análise anual: sessão isolada do login legado do salão.
+(() => {
+  const key = 'caroline-analise-financeira-v1';
+  const pending = key + '-pending';
+  let client;
+  let callback;
+  const authClient = () => client || (client = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: { storageKey: key, flowType: 'pkce', detectSessionInUrl: false,
+      storage: {
+        getItem: k => (k.endsWith('-code-verifier') ? localStorage : sessionStorage).getItem(k),
+        setItem: (k, v) => (k.endsWith('-code-verifier') ? localStorage : sessionStorage).setItem(k, v),
+        removeItem: k => (k.endsWith('-code-verifier') ? localStorage : sessionStorage).removeItem(k)
+      }
+    }
+  }));
+  const ready = () => callback || (callback = (async () => {
+    const url = new URL(location.href);
+    const code = url.searchParams.get('code');
+    if (!code || Date.now() - Number(localStorage.getItem(pending)) > 3600000) return;
+    localStorage.removeItem(pending);
+    url.searchParams.delete('code');
+    history.replaceState(history.state, '', url);
+    const { error } = await authClient().auth.exchangeCodeForSession(code);
+    if (error) throw error;
+  })());
+  const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+  const month = new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'UTC' });
+  const showMoney = value => value == null ? '—' : money.format(Number(value));
+  window.carregarAnaliseNumeros = async () => {
+    const area = document.getElementById('areaAnaliseNumeros');
+    if (!area) return;
+    const current = Number(new Intl.DateTimeFormat('pt-BR', { year: 'numeric', timeZone: 'America/Sao_Paulo' }).format(new Date()));
+    const year = Number(area.querySelector('select')?.value) || current;
+    area.innerHTML = '<p role="status">Carregando análise anual…</p>';
+    try {
+      let callbackFailed = false;
+      try { await ready(); } catch { callbackFailed = true; }
+      const { data: { session } } = await authClient().auth.getSession();
+      if (!session) {
+        area.innerHTML = '<form class="relatorios-filtros"><div><label for="analise-email-gestora">E-mail da gestora</label><input id="analise-email-gestora" type="email" autocomplete="email" required></div><div><button class="principal" type="submit">Enviar link de acesso</button><p role="status"></p></div></form>';
+        const form = area.querySelector('form');
+        const message = form.querySelector('[role="status"]');
+        if (callbackFailed) message.textContent = 'Não foi possível confirmar o link. Peça um novo e abra neste mesmo navegador.';
+        form.onsubmit = async event => {
+          event.preventDefault();
+          const button = form.querySelector('button');
+          button.disabled = true;
+          message.textContent = 'Enviando…';
+          try {
+            localStorage.setItem(pending, String(Date.now()));
+            const { error } = await authClient().auth.signInWithOtp({ email: form.querySelector('input').value.trim(), options: { emailRedirectTo: location.origin + '/' } });
+            if (error) throw error;
+            message.textContent = 'Confira seu e-mail e abra o link neste mesmo navegador.';
+          } catch {
+            localStorage.removeItem(pending);
+            message.textContent = 'Não foi possível enviar o link. Confira o endereço ou tente novamente mais tarde.';
+          } finally { button.disabled = false; }
+        };
+        return;
+      }
+      const { data, error } = await authClient().rpc('faturamento_anual_gestora', { p_ano: year });
+      if (error) throw error;
+      const options = Array.from({ length: current - 1999 }, (_, i) => current - i).map(y => '<option value="' + y + '"' + (y === year ? ' selected' : '') + '>' + y + '</option>').join('');
+      const rows = (data || []).map(r => '<tr><th scope="row">' + month.format(new Date(Date.UTC(2026, Number(r.mes) - 1, 1))) + '</th><td class="numero">' + showMoney(r.total_original) + '</td><td class="numero">' + (r.sessoes_retiradas == null ? '—' : Number(r.sessoes_retiradas)) + '</td><td class="numero">' + showMoney(r.valor_retirado) + '</td><td class="numero">' + showMoney(r.faturamento_ajustado_provisorio) + '</td></tr>').join('');
+      area.innerHTML = '<div class="relatorios-filtros"><div><label for="analise-ano-gestora">Ano</label><select id="analise-ano-gestora">' + options + '</select></div><div><button type="button" data-sair-analise>Sair da análise</button></div></div><div class="relatorio-bloco"><div class="relatorio-bloco-cabecalho"><h2>Faturamento anual ajustado — provisório</h2></div><p>Comandas faturadas, inclusive a receber. O ajuste retira o valor das sessões de pacote identificadas; registros antigos e comandas mistas podem exigir revisão.</p><div class="relatorio-tabela-container"><table class="relatorio-tabela"><thead><tr><th>Mês</th><th>Total registrado</th><th>Sessões retiradas</th><th>Valor retirado</th><th>Faturamento ajustado</th></tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+      area.querySelector('select').onchange = window.carregarAnaliseNumeros;
+      area.querySelector('[data-sair-analise]').onclick = async () => {
+        area.replaceChildren();
+        await authClient().auth.signOut({ scope: 'local' });
+        await window.carregarAnaliseNumeros();
+      };
+    } catch (error) {
+      area.innerHTML = '<p role="alert"></p><button type="button" data-sair-analise>Trocar conta</button>';
+      area.querySelector('p').textContent = error?.code === '42501' ? 'Acesso restrito à gestora.' : 'Não foi possível carregar a análise anual.';
+      area.querySelector('button').onclick = async () => {
+        await authClient().auth.signOut({ scope: 'local' });
+        await window.carregarAnaliseNumeros();
+      };
+    }
+  };
+  if (new URLSearchParams(location.search).has('code') && localStorage.getItem(pending)) ready().catch(() => {});
+})();
+
+(() => {
+  const sairLegado = window.sairSistema;
+  if (typeof sairLegado !== 'function') return;
+  window.sairSistema = function (...args) {
+    sessionStorage.removeItem('caroline-analise-financeira-v1');
+    localStorage.removeItem('caroline-analise-financeira-v1-pending');
+    localStorage.removeItem('caroline-analise-financeira-v1-code-verifier');
+    document.getElementById('areaAnaliseNumeros')?.replaceChildren();
+    return sairLegado.apply(this, args);
+  };
+})();
