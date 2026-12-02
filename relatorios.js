@@ -1842,12 +1842,23 @@ if(
   }));
   const ready = () => callback || (callback = (async () => {
     const url = new URL(location.href);
+    const fragment = new URLSearchParams(url.hash.slice(1));
     const code = url.searchParams.get('code');
-    if (!code || Date.now() - Number(localStorage.getItem(pending)) > 3600000) return;
+    const access = fragment.get('access_token');
+    const refresh = fragment.get('refresh_token');
+    const failed = url.searchParams.has('error') || fragment.has('error');
+    const requestedAt = Number(localStorage.getItem(pending));
+    if (!requestedAt || (!code && !access && !failed)) return;
     localStorage.removeItem(pending);
-    url.searchParams.delete('code');
+    for (const param of ['code', 'error', 'error_code', 'error_description']) url.searchParams.delete(param);
+    if (access || fragment.has('error')) url.hash = '';
     history.replaceState(history.state, '', url);
-    const { error } = await authClient().auth.exchangeCodeForSession(code);
+    if (failed || Date.now() - requestedAt > 3600000 || (!code && !(access && refresh))) {
+      throw new Error('Retorno de acesso inválido ou expirado.');
+    }
+    const { error } = code
+      ? await authClient().auth.exchangeCodeForSession(code)
+      : await authClient().auth.setSession({ access_token: access, refresh_token: refresh });
     if (error) throw error;
   })());
   const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -1870,6 +1881,7 @@ if(
           area.innerHTML = '<form class="relatorios-filtros">' + (email ? '' : '<div><label for="analise-login-email">E-mail da gestora (primeiro acesso)</label><input id="analise-login-email" type="email" autocomplete="username" required></div>') + '<div><label for="analise-senha">Senha da análise</label><input id="analise-senha" type="password" autocomplete="current-password" required></div><div><button class="principal" type="submit">Entrar na análise</button> <button type="button" data-recuperar>Usar link por e-mail</button><p role="status"></p></div></form>';
           const form = area.querySelector('form');
           const status = form.querySelector('[role="status"]');
+          if (callbackFailed) status.textContent = 'O link não confirmou o acesso. Use o link mais recente neste mesmo navegador.';
           form.querySelector('[data-recuperar]').onclick = () => { usarLinkAnalise = true; window.carregarAnaliseNumeros(); };
           form.onsubmit = async event => {
             event.preventDefault();
@@ -1952,7 +1964,7 @@ if(
       };
     }
   };
-  if (new URLSearchParams(location.search).has('code') && localStorage.getItem(pending)) ready().catch(() => {});
+  if (localStorage.getItem(pending) && (location.search || location.hash)) ready().catch(() => {});
 })();
 
 (() => {
