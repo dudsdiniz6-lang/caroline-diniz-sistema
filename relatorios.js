@@ -1984,6 +1984,11 @@ if(
           finally { button.disabled = false; }
         };
       };
+      if (loginDonaContas()) {
+        const resumoContas = document.createElement('section');
+        area.append(resumoContas);
+        incluirContasNoRelatorio(area, year, resumoContas);
+      }
       area.querySelector('[data-sair-analise]').onclick = async () => {
         area.replaceChildren();
         await authClient().auth.signOut({ scope: 'local' });
@@ -1998,6 +2003,89 @@ if(
       };
     }
   };
+  const loginDonaContas = () => typeof usuarioLogado !== 'undefined' && String(usuarioLogado?.usuario || '').trim().toLowerCase() === 'eduarda';
+  const hojeContas = () => new Intl.DateTimeFormat('sv-SE', { timeZone:'America/Sao_Paulo', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date());
+  const lerContas = async (ano, mes) => {
+    if (!loginDonaContas()) throw new Error('Acesso exclusivo da dona.');
+    const { data, error } = await authClient().rpc('controle_contas_dona', {p_ano:ano,p_mes:mes});
+    if (error) throw error;
+    return data;
+  };
+  const tabelaContas = (cabecalhos, linhas) => {
+    const quadro=document.createElement('div'), tabela=document.createElement('table');
+    quadro.className='relatorio-tabela-container'; tabela.className='relatorio-tabela'; quadro.append(tabela);
+    const tr=tabela.createTHead().insertRow();
+    for(const texto of cabecalhos){const th=document.createElement('th');th.scope='col';th.textContent=texto;tr.append(th);}
+    const corpo=tabela.createTBody();
+    for(const linha of linhas){const row=corpo.insertRow();for(const v of linha){const td=row.insertCell();if(v instanceof Node)td.append(v);else td.textContent=v??'—';}}
+    return quadro;
+  };
+  const incluirContasNoRelatorio = async (area, ano, destino) => {
+    if(!loginDonaContas()) return;
+    try {
+      const r=await lerContas(ano,null);
+      if(!destino.isConnected || !area.contains(destino) || !loginDonaContas()) return;
+      const titulo=document.createElement('h3');titulo.textContent='Despesas pagas por mês';
+      const nota=document.createElement('p');nota.textContent='Pela data do pagamento. Os valores abaixo são informativos e não são descontados novamente do faturamento.';
+      destino.append(titulo,nota,tabelaContas(['Mês','Despesas operacionais','Profissionais','Total pago'],r.totais.map(t=>[month.format(new Date(Date.UTC(ano,t.mes-1,1))),showMoney(t.operacionais),showMoney(t.profissionais),showMoney(Number(t.operacionais)+Number(t.profissionais))])));
+    } catch { if(destino.isConnected && loginDonaContas()) destino.textContent='Não foi possível carregar as despesas da dona.'; }
+  };
+  const instalarControleContas = () => {
+    const menu=document.getElementById('menu-relatorios'), app=document.getElementById('app');
+    if(!menu || !app || document.getElementById('menu-controle-contas-dona')) return;
+    const atalho=document.createElement('button');atalho.type='button';atalho.id='menu-controle-contas-dona';atalho.textContent='Controle de contas';menu.after(atalho);
+    const dialog=document.createElement('dialog');dialog.style.cssText='width:min(1050px,94vw);max-width:94vw;max-height:88vh;border:1px solid #ddd;border-radius:12px;padding:18px';dialog.setAttribute('aria-labelledby','contas-dona-titulo');
+    dialog.innerHTML='<div style="display:flex;justify-content:space-between;gap:12px"><h2 id="contas-dona-titulo">Controle de contas</h2><button type="button" data-fechar>Fechar</button></div><p data-aviso role="status"></p><button type="button" data-validar hidden>Validar acesso na Análise de números</button><div data-conteudo hidden><label>Mês <input type="month" data-mes min="2000-01" max="2100-12" required></label><form class="relatorios-filtros"><label>Descrição <input name="descricao" maxlength="240" required></label><label>Categoria <select name="categoria"><option>Água</option><option>Luz</option><option>Recepção</option><option>Materiais</option><option>Aluguel</option><option>Impostos</option><option>Outras</option></select></label><label>Valor em R$ <input name="valor" type="number" min="0.01" max="999999999999.99" step="0.01" required></label><label>Vencimento <input name="vencimento" type="date" required></label><label>Data do pagamento (vazio = em aberto) <input name="pagamento" type="date"></label><div><button class="principal" type="submit">Salvar despesa</button> <button type="button" data-nova>Nova despesa</button></div></form><div data-listagem></div></div>';
+    document.body.append(dialog);
+    const el=n=>dialog.querySelector('[data-'+n+']'), aviso=el('aviso'), corpo=el('conteudo'), mes=el('mes'), lista=el('listagem'), form=dialog.querySelector('form');
+    const campos=form.elements, salvar=form.querySelector('[type="submit"]');
+    let id=null, versao=0;
+    const novo=()=>{id=null;form.reset();salvar.textContent='Salvar despesa';};
+    const mostrar=(e)=>{
+      id=e.id; campos.descricao.value=e.descricao; campos.categoria.value=e.categoria; campos.valor.value=e.valor; campos.vencimento.value=e.vencimento; campos.pagamento.value=e.pagamento || '';salvar.textContent='Salvar alteração';campos.descricao.focus();
+    };
+    const titulo=(s)=>{const h=document.createElement('h3');h.textContent=s;return h;};
+    const carregar=async()=>{
+      const atual=++versao;lista.replaceChildren();aviso.textContent='Carregando…';
+      if(!mes.value || !mes.checkValidity()){aviso.textContent='Selecione um mês válido.';return;}
+      const [ano,m]=mes.value.split('-').map(Number);
+      try {
+        const r=await lerContas(ano,m);
+        if(atual!==versao || !dialog.open || !loginDonaContas())return;
+        corpo.hidden=false;aviso.textContent='';el('validar').hidden=true;
+        const t=r.totais[0] || {}, hoje=hojeContas();
+        const abertos=r.despesas.filter(x=>!x.pagamento), somar=a=>a.reduce((s,x)=>s+Math.round(Number(x.valor)*100),0)/100;
+        const resumo=document.createElement('p');resumo.textContent='Pagas: '+showMoney(t.operacionais)+' · Profissionais: '+showMoney(t.profissionais)+' · Em aberto: '+showMoney(somar(abertos))+' · Vencidas (incluídas em aberto): '+showMoney(somar(abertos.filter(x=>x.vencimento<hoje)));
+        const br=s=>s?s.split('-').reverse().join('/'):'—';
+        lista.append(resumo,titulo('Despesas'),tabelaContas(['Descrição','Categoria','Valor','Vencimento','Pagamento','Situação',''],r.despesas.map(x=>{
+          const editar=document.createElement('button');editar.type='button';editar.textContent='Editar';editar.onclick=()=>mostrar(x);
+          return [x.descricao,x.categoria,showMoney(x.valor),br(x.vencimento),br(x.pagamento),x.pagamento?'Paga':x.vencimento<hoje?'Vencida':'Em aberto',editar];
+        })),titulo('Fechamentos pagos aos profissionais'),tabelaContas(['Profissional','Pagamento','Valor'],r.fechamentos.map(x=>[x.profissional,br(x.data),showMoney(x.valor)])));
+      } catch(error) {
+        if(atual!==versao || !dialog.open)return;
+        if(error?.code==='42501'){corpo.hidden=true;el('validar').hidden=false;aviso.textContent='Abra a Análise de números e entre com sua senha da análise para liberar o Controle de contas nesta aba.';}
+        else aviso.textContent='Não foi possível carregar o Controle de contas.';
+      }
+    };
+    const atualizar=()=>{atalho.hidden=!loginDonaContas();atalho.style.display=atalho.hidden?'none':'';if(atalho.hidden&&dialog.open)dialog.close();};
+    new MutationObserver(atualizar).observe(app,{attributes:true,attributeFilter:['style','class']});atualizar();
+    atalho.onclick=()=>{if(!loginDonaContas())return;mes.value=hojeContas().slice(0,7);campos.pagamento.max=hojeContas();novo();corpo.hidden=true;el('validar').hidden=true;dialog.showModal();carregar();};
+    el('validar').onclick=()=>{dialog.close();mostrarTela('relatorios');document.getElementById('botaoRelatorioAnalise')?.click();};
+    el('fechar').onclick=()=>dialog.close();el('nova').onclick=novo;mes.onchange=()=>{novo();carregar();};
+    dialog.addEventListener('close',()=>{++versao;lista.replaceChildren();novo();});
+    form.onsubmit=async e=>{
+      e.preventDefault();if(!loginDonaContas()||salvar.disabled)return;
+      salvar.disabled=true;aviso.textContent='Salvando…';
+      const pagamento=campos.pagamento.value, vencimento=campos.vencimento.value;
+      try {
+        const {error}=await authClient().rpc('controle_contas_salvar',{p_id:id,p_descricao:campos.descricao.value.trim(),p_categoria:campos.categoria.value,p_valor:Number(campos.valor.value),p_vencimento:vencimento,p_pagamento:pagamento||null});
+        if(error)throw error;
+        if(dialog.open){novo();mes.value=(pagamento||vencimento).slice(0,7);await carregar();if(dialog.open&&!aviso.textContent)aviso.textContent='Despesa salva.';}
+      } catch { if(dialog.open)aviso.textContent='Não foi possível salvar a despesa. Confira os campos e o acesso.'; }
+      finally {salvar.disabled=false;}
+    };
+  };
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',instalarControleContas,{once:true});else instalarControleContas();
   if (localStorage.getItem(pending) && (location.search || location.hash)) ready().catch(() => {});
 })();
 
