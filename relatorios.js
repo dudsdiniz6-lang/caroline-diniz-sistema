@@ -1901,9 +1901,50 @@ if(
       const nome=month.format(new Date(Date.UTC(ano,d.mes-1,1))), detalhe=d.periodo==='parcial'?' <small>Parcial</small>':d.periodo==='futuro'?' <small>Futuro</small>':'';
       const visitas=d.visitas>0?'<small>'+Number(d.visitas)+' visitas</small>':'';
       const custos=d.despesas==null?'':'<small>Contas '+showMoney(d.operacionais)+' · Equipe '+showMoney(d.profissionais)+'</small>';
-      return '<tr><th scope="row">'+nome+detalhe+'</th><td>'+showMoney(d.bruto)+'</td><td>'+showMoney(d.ticket)+visitas+'</td><td>'+showMoney(d.despesas)+custos+'</td><td class="'+(d.resultado<0?'ao-neg':'')+'">'+showMoney(d.resultado)+'</td><td class="'+(d.margem<0?'ao-neg':'')+'">'+pct(d.margem)+'</td></tr>';
+      return '<tr><th scope="row">'+nome+detalhe+'</th><td>'+showMoney(d.bruto)+'</td><td>'+showMoney(d.ticket)+visitas+'</td><td>'+showMoney(d.despesas)+custos+'</td><td class="'+(d.resultado<0?'ao-neg':d.resultado>0?'ao-pos':'')+'">'+showMoney(d.resultado)+'</td><td class="'+(d.margem<0?'ao-neg':d.margem>0?'ao-pos':'')+'">'+pct(d.margem)+'</td></tr>';
     }).join('');
     return '<section class="ao-painel"><style>.ao-painel{margin:16px 0;color:#26211e}.ao-painel h2,.ao-painel p{margin:0 0 10px}.ao-painel h2{font-size:17px}.ao-painel p{color:#625b56;font-size:13px}.ao-graficos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,450px),1fr));gap:14px;margin-bottom:14px}.ao-card{background:#fff;border:1px solid #e8e3df;border-radius:14px;padding:16px}.ao-svg{overflow:auto}.ao-svg svg{display:block;min-width:405px;width:100%;max-height:255px}.ao-card table{min-width:780px}.ao-card th,.ao-card td{vertical-align:top}.ao-card td{text-align:right;font-variant-numeric:tabular-nums}.ao-card tbody th{background:white;text-transform:capitalize}.ao-card td small{display:block;color:#655b56;font-size:11px;white-space:nowrap}.ao-card th small{color:#a34222;padding:2px 5px;border-radius:4px;background:#fff2ec}.ao-neg{color:#a83228;font-weight:700}.ao-laranja{color:#b93917}.ao-cinza{color:#514b58}</style><div class="ao-graficos"><article class="ao-card"><h2>Faturamento e despesas</h2><p><span class="ao-laranja">● Faturamento bruto</span> &nbsp; <span class="ao-cinza">● Despesas pagas</span></p>'+svg('Comparação mensal de faturamento bruto e despesas pagas',grade(0,maxB,v=>moedaCompacta.format(v),yB)+barras)+'</article><article class="ao-card"><h2>Margem operacional</h2><p>Percentual sobre o faturamento após descontos</p>'+svg('Evolução mensal da margem operacional',grade(minM,maxM,v=>Math.round(v)+"%",yM)+linha)+'</article></div><article class="ao-card"><h2>Resultado por mês</h2><p>Faturamento inclui comandas a receber; despesas entram na data do pagamento. Este resultado não é saldo de caixa.</p><div class="relatorio-tabela-container"><table class="relatorio-tabela"><thead><tr><th scope="col">Mês</th><th scope="col">Faturamento bruto</th><th scope="col">Ticket médio por visita</th><th scope="col">Despesas pagas</th><th scope="col">Resultado líquido operacional</th><th scope="col">Margem operacional</th></tr></thead><tbody>'+linhas+'</tbody></table></div><p style="margin-top:10px">Visitas: uma por cliente por dia com atendimento faturado. A venda do pacote conta como receita; as sessões de pacote identificadas não entram novamente. Recargas de crédito não entram como venda.</p></article></section>';
+  };
+  const montarDestaquesMensais = (area,dados,ano) => {
+    const validos=dados.filter(d=>d.periodo!=='futuro');
+    const bloco=document.createElement('section');bloco.className='ao-card ao-destaques';
+    bloco.innerHTML='<style>.ao-destaques{margin-top:14px}.ao-destaques .ao-dh{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.ao-destaques .ao-dh select{min-width:146px}.ao-destaques .ao-dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:10px}.ao-destaques .ao-dcard{padding:13px;border:1px solid #ece4df;background:#fdfbf9;border-radius:10px}.ao-destaques .ao-dcard h3{font-size:13px;margin:0 0 8px}.ao-destaques .ao-dcard strong{display:block;font-size:22px;margin-bottom:6px}.ao-destaques .ao-dcard p{margin:0}.ao-pos{color:#187443;font-weight:700}.ao-destaques .ao-neutro{color:#625b56}</style><div class="ao-dh"><h2>Destaques do mês</h2><label>Mês <select aria-label="Mês dos destaques"></select></label></div><p role="status"></p><div class="ao-dgrid"></div>';
+    const seletor=bloco.querySelector('select'), status=bloco.querySelector('[role="status"]'), grade=bloco.querySelector('.ao-dgrid');
+    area.querySelector('.ao-painel')?.append(bloco);
+    const mesNome=(a,m)=>month.format(new Date(Date.UTC(a,m-1,1)));
+    for(const d of validos)seletor.add(new Option(mesNome(ano,d.mes)+(d.periodo==='parcial'?' (parcial)':''),d.mes));
+    if(!validos.length){seletor.disabled=true;status.textContent='Ainda não há meses disponíveis para este ano.';return;}
+    seletor.value=validos.findLast?.(d=>d.periodo==='encerrado')?.mes || validos.at(-1).mes;
+    const decimal=new Intl.NumberFormat('pt-BR',{maximumFractionDigits:2});
+    const percentual=(v)=>{const n=Math.round(Number(v)*100)/100;return (n>0?'+':'')+decimal.format(n)+'%';};
+    const classe=v=>v>0?'ao-pos':v<0?'ao-neg':'ao-neutro';
+    const variacao=(v,b)=>v==null || b==null || Number(b)<=0 ? null : Math.round(10000*(Number(v)-Number(b))/Number(b))/100;
+    const card=(titulo,valor,dica,cor='')=>{
+      const a=document.createElement('article'),h=document.createElement('h3'),v=document.createElement('strong'),p=document.createElement('p');
+      a.className='ao-dcard';h.textContent=titulo;v.className=cor;v.textContent=valor;p.textContent=dica;a.append(h,v,p);grade.append(a);
+    };
+    let versao=0;
+    const carregar=async()=>{
+      const id=++versao,m=Number(seletor.value),atual=validos.find(d=>d.mes===m);
+      if(!atual)return;
+      const baseNome=mesNome(m===1?ano-1:ano,m===1?12:m-1);
+      grade.replaceChildren();status.textContent='Carregando destaques…';
+      try {
+        const [res,anoPassado]=await Promise.all([authClient().rpc('destaques_mensais_dona',{p_ano:ano,p_mes:m}),m===1&&ano>2000?authClient().rpc('analise_operacional_dona',{p_ano:ano-1}):null]);
+        if(id!==versao || !bloco.isConnected || !loginDonaContas())return;
+        if(res.error||!res.data)throw res.error||new Error();
+        const base=m===1?anoPassado?.data?.find(d=>d.mes===12):validos.find(d=>d.mes===m-1);
+        for(const [titulo,k] of [['Variação do faturamento bruto','bruto'],['Variação do ticket médio','ticket']]){
+          const v=variacao(atual[k],base?.[k]);card(titulo,v==null?'—':percentual(v),v==null?'Sem base de comparação':'Em relação a '+baseNome,classe(v));
+        }
+        const d=res.data, s=d.setor;
+        card('Setor que mais cresceu',s?s.nome:'—',s?percentual(s.crescimento)+' em atendimentos · '+s.antes+' → '+s.agora:'Nenhuma categoria cresceu com base no mês anterior',s?'ao-pos':'ao-neutro');
+        card('Clientes novas',decimal.format(d.novas),'Cadastros criados no mês, mesmo sem atendimento');
+        card('Clientes reativadas',decimal.format(d.reativadas),'Voltaram após mais de 60 dias sem atendimento');
+        status.textContent=atual.periodo==='parcial'?'Mês parcial: os dados até hoje são comparados ao mês anterior completo.':'';
+      }catch{if(id===versao&&bloco.isConnected)status.textContent='Não foi possível carregar os destaques.';}
+    };
+    seletor.onchange=carregar;carregar();
   };
   window.carregarAnaliseNumeros = async () => {
     const area = document.getElementById('areaAnaliseNumeros');
@@ -1998,6 +2039,7 @@ if(
       const options = Array.from({ length: current - 1999 }, (_, i) => current - i).map(y => '<option value="' + y + '"' + (y === year ? ' selected' : '') + '>' + y + '</option>').join('');
       area.innerHTML = '<div class="relatorios-filtros"><div><label for="analise-ano-gestora">Ano</label><select id="analise-ano-gestora">' + options + '</select></div><div><button type="button" data-sair-analise>Sair da análise</button> <button type="button" data-senha-analise>Criar ou alterar senha da análise</button></div></div><div data-form-senha></div>' + painelAnaliseOperacional(data || [],year);
       area.querySelector('select').onchange = window.carregarAnaliseNumeros;
+      montarDestaquesMensais(area,data || [],year);
       area.querySelector('[data-senha-analise]').onclick = () => {
         const box = area.querySelector('[data-form-senha]');
         box.innerHTML = '<form class="relatorios-filtros"><div><label for="analise-nova-senha">Nova senha da análise</label><input id="analise-nova-senha" type="password" autocomplete="new-password" minlength="12" required></div><div><button class="principal" type="submit">Salvar nova senha</button><p role="status"></p></div></form>';
