@@ -2035,14 +2035,38 @@ if(
     if(!menu || !app || document.getElementById('menu-controle-contas-dona')) return;
     const atalho=document.createElement('button');atalho.type='button';atalho.id='menu-controle-contas-dona';atalho.textContent='Controle de contas';menu.after(atalho);
     const dialog=document.createElement('dialog');dialog.style.cssText='width:min(1050px,94vw);max-width:94vw;max-height:88vh;border:1px solid #ddd;border-radius:12px;padding:18px';dialog.setAttribute('aria-labelledby','contas-dona-titulo');
-    dialog.innerHTML='<div style="display:flex;justify-content:space-between;gap:12px"><h2 id="contas-dona-titulo">Controle de contas</h2><button type="button" data-fechar>Fechar</button></div><p data-aviso role="status"></p><button type="button" data-validar hidden>Validar acesso na Análise de números</button><div data-conteudo hidden><label>Mês <input type="month" data-mes min="2000-01" max="2100-12" required></label><form class="relatorios-filtros"><label>Descrição <input name="descricao" maxlength="240" required></label><label>Categoria <select name="categoria"><option>Água</option><option>Luz</option><option>Recepção</option><option>Materiais</option><option>Aluguel</option><option>Impostos</option><option>Outras</option></select></label><label>Valor em R$ <input name="valor" type="number" min="0.01" max="999999999999.99" step="0.01" required></label><label>Vencimento <input name="vencimento" type="date" required></label><label>Data do pagamento (vazio = em aberto) <input name="pagamento" type="date"></label><div><button class="principal" type="submit">Salvar despesa</button> <button type="button" data-nova>Nova despesa</button></div></form><div data-listagem></div></div>';
+    dialog.innerHTML='<div style="display:flex;justify-content:space-between;gap:12px"><h2 id="contas-dona-titulo">Controle de contas</h2><button type="button" data-fechar>Fechar</button></div><p data-aviso role="status"></p><button type="button" data-validar hidden>Validar acesso na Análise de números</button><div data-conteudo hidden><label>Mês <input type="month" data-mes min="2000-01" max="2100-12" required></label><button type="button" data-abrir-despesa>+ Nova despesa</button> <button type="button" data-abrir-categoria>+ Nova categoria</button><form data-categoria-form hidden><label>Nome da categoria <input name="nome" maxlength="80" required></label><button type="submit">Salvar categoria</button></form><form data-despesa-form class="relatorios-filtros" hidden><label>Descrição <input name="descricao" maxlength="240" required></label><label>Categoria <select name="categoria"><option>Água</option><option>Luz</option><option>Recepção</option><option>Materiais</option><option>Aluguel</option><option>Impostos</option><option>Outras</option></select></label><label>Valor em R$ <input name="valor" type="number" min="0.01" max="999999999999.99" step="0.01" required></label><label>Vencimento <input name="vencimento" type="date" required></label><label>Data do pagamento (vazio = em aberto) <input name="pagamento" type="date"></label><div><button class="principal" type="submit">Salvar despesa</button> <button type="button" data-nova>Nova despesa</button></div></form><div data-listagem></div></div>';
+    dialog.classList.add('contas-dona');
+    const estilo=document.createElement('style');
+    estilo.textContent='.contas-dona{background:#f7f7f9;color:#23262b;box-shadow:0 20px 70px #0003}.contas-dona::backdrop{background:#16192288}.contas-dona h2,.contas-dona h3{margin:0}.contas-dona [data-fechar],.contas-dona button:not(.principal){background:white;color:#30343a;border:1px solid #dddfe5;padding:8px 12px;border-radius:8px;cursor:pointer}.contas-dona [data-conteudo]>label{display:inline-flex;gap:8px;align-items:center;margin:12px 10px 12px 0;font-weight:600}.contas-dona [data-conteudo]>form{margin:0 0 16px}.contas-dona label{font-size:13px;font-weight:600}.contas-dona .contas-painel{background:white;border:1px solid #e7e7ec;border-radius:12px;padding:14px;margin:12px 0}.contas-dona .contas-painel h3{margin-bottom:12px;font-size:16px}.contas-dona .contas-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin:0 0 16px}.contas-dona .contas-card{padding:12px;border:1px solid #e7e7ec;border-radius:10px;background:white}.contas-dona .contas-card small{display:block;color:#575d69;margin-bottom:5px}.contas-dona .contas-card strong{font-size:19px}.contas-dona .contas-card:last-child{border-left:3px solid #e35f37}.contas-dona [data-categoria-form]{margin:0 0 12px;padding:12px;background:white;border-radius:10px;border:1px solid #e7e7ec}.contas-dona [data-categoria-form] input{margin:0 8px}.contas-dona [hidden]{display:none!important}';
+    document.head.append(estilo);
     document.body.append(dialog);
-    const el=n=>dialog.querySelector('[data-'+n+']'), aviso=el('aviso'), corpo=el('conteudo'), mes=el('mes'), lista=el('listagem'), form=dialog.querySelector('form');
+    const el=n=>dialog.querySelector('[data-'+n+']'), aviso=el('aviso'), corpo=el('conteudo'), mes=el('mes'), lista=el('listagem'), form=el('despesa-form');
     const campos=form.elements, salvar=form.querySelector('[type="submit"]');
     let id=null, versao=0;
+    const catForm=el('categoria-form');
+    const carregarCategorias=async(nome=null)=>{
+      const {data,error}=await authClient().rpc('controle_contas_categorias',{p_nome:nome});
+      if(error)throw error;
+      const antes=campos.categoria.value;
+      campos.categoria.replaceChildren(...data.map(v=>new Option(v,v)));
+      const alvo=nome?data.find(v=>v.toLowerCase()===nome.toLowerCase()):antes;
+      if(data.includes(alvo))campos.categoria.value=alvo;
+    };
+    el('abrir-despesa').onclick=()=>{novo();form.hidden=!form.hidden;if(!form.hidden)campos.descricao.focus();};
+    el('abrir-categoria').onclick=()=>{catForm.hidden=!catForm.hidden;if(!catForm.hidden)catForm.elements.nome.focus();};
+    catForm.onsubmit=async e=>{
+      e.preventDefault();if(!loginDonaContas())return;
+      const nome=catForm.elements.nome.value.trim().replace(/\s+/g,' '), botao=catForm.querySelector('button');
+      if(!nome||botao.disabled)return;
+      botao.disabled=true;
+      try{await carregarCategorias(nome);catForm.reset();catForm.hidden=true;aviso.textContent='Categoria disponível para novos lançamentos.';}
+      catch{aviso.textContent='Não foi possível salvar a categoria.';}
+      finally{botao.disabled=false;}
+    };
     const novo=()=>{id=null;form.reset();salvar.textContent='Salvar despesa';};
     const mostrar=(e)=>{
-      id=e.id; campos.descricao.value=e.descricao; campos.categoria.value=e.categoria; campos.valor.value=e.valor; campos.vencimento.value=e.vencimento; campos.pagamento.value=e.pagamento || '';salvar.textContent='Salvar alteração';campos.descricao.focus();
+      form.hidden=false; id=e.id; campos.descricao.value=e.descricao; campos.categoria.value=e.categoria; campos.valor.value=e.valor; campos.vencimento.value=e.vencimento; campos.pagamento.value=e.pagamento || '';salvar.textContent='Salvar alteração';campos.descricao.focus();
     };
     const titulo=(s)=>{const h=document.createElement('h3');h.textContent=s;return h;};
     const carregar=async()=>{
@@ -2051,16 +2075,22 @@ if(
       const [ano,m]=mes.value.split('-').map(Number);
       try {
         const r=await lerContas(ano,m);
+        await carregarCategorias();
         if(atual!==versao || !dialog.open || !loginDonaContas())return;
         corpo.hidden=false;aviso.textContent='';el('validar').hidden=true;
         const t=r.totais[0] || {}, hoje=hojeContas();
         const abertos=r.despesas.filter(x=>!x.pagamento), somar=a=>a.reduce((s,x)=>s+Math.round(Number(x.valor)*100),0)/100;
-        const resumo=document.createElement('p');resumo.textContent='Pagas: '+showMoney(t.operacionais)+' · Profissionais: '+showMoney(t.profissionais)+' · Em aberto: '+showMoney(somar(abertos))+' · Vencidas (incluídas em aberto): '+showMoney(somar(abertos.filter(x=>x.vencimento<hoje)));
+        const resumo=document.createElement('div');resumo.className='contas-cards';
+        for(const [rotulo,valor] of [['Despesas pagas',t.operacionais],['Profissionais pagos',t.profissionais],['Em aberto (inclui vencidas)',somar(abertos)],['Vencidas',somar(abertos.filter(x=>x.vencimento<hoje))]]) {
+          const card=document.createElement('div'), nome=document.createElement('small'), numero=document.createElement('strong');
+          card.className='contas-card';nome.textContent=rotulo;numero.textContent=showMoney(valor);card.append(nome,numero);resumo.append(card);
+        }
+        const painelContas=(tabelaTitulo,tabela)=>{const p=document.createElement('section');p.className='contas-painel';p.append(titulo(tabelaTitulo),tabela);return p;};
         const br=s=>s?s.split('-').reverse().join('/'):'—';
-        lista.append(resumo,titulo('Despesas'),tabelaContas(['Descrição','Categoria','Valor','Vencimento','Pagamento','Situação',''],r.despesas.map(x=>{
+        lista.append(resumo,painelContas('Despesas do mês',tabelaContas(['Descrição','Categoria','Valor','Vencimento','Pagamento','Situação',''],r.despesas.map(x=>{
           const editar=document.createElement('button');editar.type='button';editar.textContent='Editar';editar.onclick=()=>mostrar(x);
           return [x.descricao,x.categoria,showMoney(x.valor),br(x.vencimento),br(x.pagamento),x.pagamento?'Paga':x.vencimento<hoje?'Vencida':'Em aberto',editar];
-        })),titulo('Fechamentos pagos aos profissionais'),tabelaContas(['Profissional','Pagamento','Valor'],r.fechamentos.map(x=>[x.profissional,br(x.data),showMoney(x.valor)])));
+        }))),painelContas('Fechamentos pagos aos profissionais',tabelaContas(['Profissional','Pagamento','Valor'],r.fechamentos.map(x=>[x.profissional,br(x.data),showMoney(x.valor)]))));
       } catch(error) {
         if(atual!==versao || !dialog.open)return;
         if(error?.code==='42501'){corpo.hidden=true;el('validar').hidden=false;aviso.textContent='Abra a Análise de números e entre com sua senha da análise para liberar o Controle de contas nesta aba.';}
@@ -2069,7 +2099,7 @@ if(
     };
     const atualizar=()=>{atalho.hidden=!loginDonaContas();atalho.style.display=atalho.hidden?'none':'';if(atalho.hidden&&dialog.open)dialog.close();};
     new MutationObserver(atualizar).observe(app,{attributes:true,attributeFilter:['style','class']});atualizar();
-    atalho.onclick=()=>{if(!loginDonaContas())return;mes.value=hojeContas().slice(0,7);campos.pagamento.max=hojeContas();novo();corpo.hidden=true;el('validar').hidden=true;dialog.showModal();carregar();};
+    atalho.onclick=()=>{if(!loginDonaContas())return;mes.value=hojeContas().slice(0,7);campos.pagamento.max=hojeContas();novo();form.hidden=true;catForm.hidden=true;corpo.hidden=true;el('validar').hidden=true;dialog.showModal();carregar();};
     el('validar').onclick=()=>{dialog.close();mostrarTela('relatorios');document.getElementById('botaoRelatorioAnalise')?.click();};
     el('fechar').onclick=()=>dialog.close();el('nova').onclick=novo;mes.onchange=()=>{novo();carregar();};
     dialog.addEventListener('close',()=>{++versao;lista.replaceChildren();novo();});
@@ -2080,7 +2110,7 @@ if(
       try {
         const {error}=await authClient().rpc('controle_contas_salvar',{p_id:id,p_descricao:campos.descricao.value.trim(),p_categoria:campos.categoria.value,p_valor:Number(campos.valor.value),p_vencimento:vencimento,p_pagamento:pagamento||null});
         if(error)throw error;
-        if(dialog.open){novo();mes.value=(pagamento||vencimento).slice(0,7);await carregar();if(dialog.open&&!aviso.textContent)aviso.textContent='Despesa salva.';}
+        if(dialog.open){novo();form.hidden=true;mes.value=(pagamento||vencimento).slice(0,7);await carregar();if(dialog.open&&!aviso.textContent)aviso.textContent='Despesa salva.';}
       } catch { if(dialog.open)aviso.textContent='Não foi possível salvar a despesa. Confira os campos e o acesso.'; }
       finally {salvar.disabled=false;}
     };
