@@ -1828,6 +1828,8 @@ if(
 (() => {
   const key = 'caroline-analise-financeira-v1';
   const pending = key + '-pending';
+  const resetPedido = key + '-reset-pedido';
+  const resetSessao = key + '-reset-sessao';
   const savedEmail = key + '-email';
   let client;
   let callback;
@@ -1849,7 +1851,9 @@ if(
     const failed = url.searchParams.has('error') || fragment.has('error');
     const requestedAt = Number(localStorage.getItem(pending));
     if (!requestedAt || (!code && !access && !failed)) return;
+    const redefinindo = localStorage.getItem(resetPedido) === String(requestedAt);
     localStorage.removeItem(pending);
+    localStorage.removeItem(resetPedido);
     for (const param of ['code', 'error', 'error_code', 'error_description']) url.searchParams.delete(param);
     if (access || fragment.has('error')) url.hash = '';
     history.replaceState(history.state, '', url);
@@ -1860,6 +1864,7 @@ if(
       ? await authClient().auth.exchangeCodeForSession(code)
       : await authClient().auth.setSession({ access_token: access, refresh_token: refresh });
     if (error) throw error;
+    if (redefinindo) sessionStorage.setItem(resetSessao, '1');
   })());
   const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
   const month = new Intl.DateTimeFormat('pt-BR', { month: 'long', timeZone: 'UTC' });
@@ -1875,10 +1880,35 @@ if(
       let callbackFailed = false;
       try { await ready(); } catch { callbackFailed = true; }
       const { data: { session } } = await authClient().auth.getSession();
+      if (session && sessionStorage.getItem(resetSessao) === '1') {
+        area.innerHTML = '<form class="relatorios-filtros"><div><label for="analise-reset-nova">Nova senha da análise (mínimo de 12 caracteres)</label><input id="analise-reset-nova" type="password" minlength="12" autocomplete="new-password" required></div><div><label for="analise-reset-confirma">Confirme a nova senha</label><input id="analise-reset-confirma" type="password" minlength="12" autocomplete="new-password" required></div><div><button class="principal" type="submit">Salvar nova senha</button><p role="status"></p></div></form>';
+        const form = area.querySelector('form');
+        const status = form.querySelector('[role="status"]');
+        const button = form.querySelector('[type="submit"]');
+        form.onsubmit = async event => {
+          event.preventDefault();
+          const nova = form.querySelector('#analise-reset-nova');
+          const confirma = form.querySelector('#analise-reset-confirma');
+          if (nova.value !== confirma.value) { status.textContent = 'As senhas não coincidem.'; return; }
+          button.disabled = true;
+          try {
+            const { error } = await authClient().auth.updateUser({ password: nova.value });
+            if (error) throw error;
+            nova.value = confirma.value = '';
+            sessionStorage.removeItem(resetSessao);
+            if (session.user.email) localStorage.setItem(savedEmail, session.user.email);
+            usarLinkAnalise = false;
+            await window.carregarAnaliseNumeros();
+          } catch (error) {
+            status.textContent = error?.code === 'same_password' ? 'Escolha uma senha diferente da anterior.' : 'Não foi possível salvar a senha. Confira os requisitos ou solicite uma redefinição.';
+          } finally { button.disabled = false; }
+        };
+        return;
+      }
       if (!session) {
         const email = localStorage.getItem(savedEmail);
         if (!usarLinkAnalise) {
-          area.innerHTML = '<form class="relatorios-filtros">' + (email ? '' : '<div><label for="analise-login-email">E-mail da gestora (primeiro acesso)</label><input id="analise-login-email" type="email" autocomplete="username" required></div>') + '<div><label for="analise-senha">Senha da análise</label><input id="analise-senha" type="password" autocomplete="current-password" required></div><div><button class="principal" type="submit">Entrar na análise</button> <button type="button" data-recuperar>Usar link por e-mail</button><p role="status"></p></div></form>';
+          area.innerHTML = '<form class="relatorios-filtros">' + (email ? '' : '<div><label for="analise-login-email">E-mail da gestora (primeiro acesso)</label><input id="analise-login-email" type="email" autocomplete="username" required></div>') + '<div><label for="analise-senha">Senha da análise</label><input id="analise-senha" type="password" autocomplete="current-password" required></div><div><button class="principal" type="submit">Entrar na análise</button> <button type="button" data-recuperar>Redefinir senha</button><p role="status"></p></div></form>';
           const form = area.querySelector('form');
           const status = form.querySelector('[role="status"]');
           if (callbackFailed) status.textContent = 'O link não confirmou o acesso. Use o link mais recente neste mesmo navegador.';
@@ -1896,14 +1926,15 @@ if(
               if (error) throw error;
               try { localStorage.setItem(savedEmail, loginEmail); } catch {}
               await window.carregarAnaliseNumeros();
-            } catch { status.textContent = 'Não foi possível entrar. Confira a senha ou use o link por e-mail.'; }
+            } catch { status.textContent = 'Não foi possível entrar. Confira a senha ou clique em Redefinir senha.'; }
             finally { button.disabled = false; }
           };
           return;
         }
-        area.innerHTML = '<form class="relatorios-filtros"><div><label for="analise-email-gestora">E-mail da gestora</label><input id="analise-email-gestora" type="email" autocomplete="email" required></div><div><button class="principal" type="submit">Enviar link de acesso</button> <button type="button" data-voltar-senha>Entrar com senha</button><p role="status"></p></div></form>';
+        area.innerHTML = '<form class="relatorios-filtros"><div><label for="analise-email-gestora">E-mail da gestora</label><input id="analise-email-gestora" type="email" autocomplete="email" required></div><div><button class="principal" type="submit">Enviar link de redefinição</button> <button type="button" data-voltar-senha>Entrar com senha</button><p role="status"></p></div></form>';
         const form = area.querySelector('form');
         const message = form.querySelector('[role="status"]');
+        if (email) form.querySelector('input').value = email;
         form.querySelector('[data-voltar-senha]').onclick = () => { usarLinkAnalise = false; window.carregarAnaliseNumeros(); };
         if (callbackFailed) message.textContent = 'Não foi possível confirmar o link. Peça um novo e abra neste mesmo navegador.';
         form.onsubmit = async event => {
@@ -1912,13 +1943,16 @@ if(
           button.disabled = true;
           message.textContent = 'Enviando…';
           try {
-            localStorage.setItem(pending, String(Date.now()));
-            const { error } = await authClient().auth.signInWithOtp({ email: form.querySelector('input').value.trim(), options: { emailRedirectTo: location.origin + '/' } });
+            const hora = String(Date.now());
+            localStorage.setItem(pending, hora);
+            localStorage.setItem(resetPedido, hora);
+            const { error } = await authClient().auth.resetPasswordForEmail(form.querySelector('input').value.trim(), { redirectTo: location.origin + '/' });
             if (error) throw error;
             message.textContent = 'Confira seu e-mail e abra o link neste mesmo navegador.';
-          } catch {
+          } catch (error) {
             localStorage.removeItem(pending);
-            message.textContent = 'Não foi possível enviar o link. Confira o endereço ou tente novamente mais tarde.';
+            localStorage.removeItem(resetPedido);
+            message.textContent = error?.status === 429 ? 'O Supabase limitou o envio de e-mails. Não solicite outro agora.' : 'Não foi possível enviar o link de redefinição.';
           } finally { button.disabled = false; }
         };
         return;
@@ -1972,6 +2006,8 @@ if(
   if (typeof sairLegado !== 'function') return;
   window.sairSistema = function (...args) {
     sessionStorage.removeItem('caroline-analise-financeira-v1');
+    sessionStorage.removeItem('caroline-analise-financeira-v1-reset-sessao');
+    localStorage.removeItem('caroline-analise-financeira-v1-reset-pedido');
     localStorage.removeItem('caroline-analise-financeira-v1-pending');
     localStorage.removeItem('caroline-analise-financeira-v1-code-verifier');
     document.getElementById('areaAnaliseNumeros')?.replaceChildren();
