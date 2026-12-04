@@ -145,3 +145,71 @@
   if (document.readyState==='loading') document.addEventListener('DOMContentLoaded',iniciar,{once:true});
   else iniciar();
 })();
+
+// Preferências visuais por profissional; não grava nem valida agendamentos.
+(() => {
+  const chave=id=>'agenda-grade-visual:'+unidadeAtualId+':'+id;
+  const horaValida=s=>/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(s||'');
+  const ler=id=>{
+    try{const p=JSON.parse(localStorage.getItem(chave(id))||'{}');return {inicio:horaValida(p.inicio)?p.inicio:'08:00',intervalo:p.intervalo===40?40:30};}
+    catch{return {inicio:'08:00',intervalo:30};}
+  };
+  const minutos=s=>Number(s.slice(0,2))*60+Number(s.slice(3,5));
+  const texto=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+  const css=document.createElement('style');
+  css.textContent='#agendaGrade .grade-por-profissional>.agenda-coluna-horarios{display:none}#agendaGrade .horario-sugerido{position:absolute;left:0;right:0;width:100%;display:block;text-align:left;padding:4px 8px;margin:0;border:0;border-bottom:1px solid #ebe2dc;border-radius:0;background:transparent;color:#6f5143;font:650 11px/1.2 system-ui;box-sizing:border-box;cursor:pointer}#agendaGrade .horario-sugerido:nth-of-type(even){background:#fdfbf9}#agendaGrade .horario-sugerido:hover{background:#fff1e7;color:#943615}#agendaGrade .horario-sugerido:focus-visible{outline:2px solid #b7431d;outline-offset:-2px}.preferencia-grade-agenda{border:1px solid #ebe2dc;border-radius:12px;margin:12px 0;padding:12px}.preferencia-grade-agenda>div{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.preferencia-grade-agenda label input,.preferencia-grade-agenda label select{display:block;margin:4px 0}.preferencia-grade-agenda p{margin:6px 0;font-size:12px}';
+  document.head.append(css);
+  const redesenhar=()=>{
+    const wrap=document.querySelector('#agendaGrade .agenda-profissional-wrapper:not(.grade-por-profissional)');
+    if(!wrap)return;
+    const corpos=[...wrap.querySelectorAll('.agenda-coluna-corpo')];
+    const planos=corpos.map(corpo=>{
+      const slots=[...corpo.querySelectorAll(':scope > .agenda-slot')];
+      const id=slots[0]?.getAttribute('onclick')?.match(/abrirOpcoesHorarioAgenda\(\s*'([0-9]+)'/)?.[1];
+      if(!id||!slots.length)return null;
+      const primeiro=slots[0].querySelector('.hora-slot')?.textContent.trim(), ultimo=slots.at(-1).querySelector('.hora-slot')?.textContent.trim();
+      if(!horaValida(primeiro)||!horaValida(ultimo))return null;
+      const min=minutos(primeiro), max=minutos(ultimo), altura=parseFloat(corpo.style.height);
+      if(!altura||max<min)return null;
+      const {inicio,intervalo}=ler(id), px=(altura/slots.length)/30;
+      const orig=minutos(inicio), pontos=[];
+      for(let n=orig+Math.max(0,Math.ceil((min-orig)/intervalo))*intervalo;n<=max;n+=intervalo)pontos.push(n);
+      return {corpo,slots,id,pontos,min,px,altura};
+    });
+    if(!planos.length||planos.some(p=>!p))return;
+    for(const {corpo,slots,id,pontos,min,px,altura} of planos){
+      const novos=document.createDocumentFragment();
+      pontos.forEach((n,i)=>{
+        const b=document.createElement('button'), top=(n-min)*px;
+        b.className='horario-sugerido';b.type='button';b.textContent=texto(n);
+        b.style.top=top+'px';b.style.height=Math.min(altura-top,((pontos[i+1]??(n+(pontos[i]-pontos[i-1]||30)))-n)*px)+'px';
+        b.onclick=()=>abrirOpcoesHorarioAgenda(id,texto(n));novos.append(b);
+      });
+      corpo.prepend(novos);slots.forEach(s=>s.remove());
+    }
+    wrap.classList.add('grade-por-profissional');
+  };
+  const agendaOriginal=window.carregarAgenda;
+  if(typeof agendaOriginal==='function')window.carregarAgenda=async function(...args){
+    const resultado=await agendaOriginal.apply(this,args);
+    try{redesenhar();}catch(e){console.warn('Não foi possível aplicar a grade visual da agenda.',e);}
+    return resultado;
+  };
+  const modalOriginal=window.abrirModalProfissional;
+  if(typeof modalOriginal==='function')window.abrirModalProfissional=async function(id,...args){
+    const resultado=await modalOriginal.call(this,id,...args);
+    const campo=document.getElementById('profissionalId');
+    if(!id||String(campo?.value)!==String(id)||!pode('profissionais_editar'))return resultado;
+    const grupo=document.createElement('fieldset');grupo.className='preferencia-grade-agenda';
+    grupo.innerHTML='<legend>Horários sugeridos na agenda</legend><div><label>Início da grade <input type="time" required></label><label>Intervalo <select><option value="30">30 min</option><option value="40">40 min</option></select></label><button type="button">Aplicar à grade</button></div><p>Preferência visual deste navegador. Não muda a duração nem bloqueia encaixes.</p><p role="status"></p>';
+    const inicio=grupo.querySelector('input'), intervalo=grupo.querySelector('select'), status=grupo.querySelector('[role="status"]'), atual=ler(id);
+    inicio.value=atual.inicio;intervalo.value=atual.intervalo;
+    grupo.querySelector('button').onclick=()=>{
+      if(!pode('profissionais_editar')||!inicio.reportValidity()||!horaValida(inicio.value))return;
+      try{localStorage.setItem(chave(id),JSON.stringify({inicio:inicio.value,intervalo:Number(intervalo.value)}));status.textContent='Preferência salva neste navegador.';}
+      catch{status.textContent='Não foi possível salvar a preferência neste navegador.';}
+    };
+    campo.after(grupo);
+    return resultado;
+  };
+})();
