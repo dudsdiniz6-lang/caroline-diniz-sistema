@@ -1196,3 +1196,57 @@ textarea{
 .alerta-financeiro-cliente p{
     margin:6px 0 10px;
 }
+
+/* Agenda: identidade visual e referências fixas durante a rolagem. */
+#tela-agenda {
+  --ag-ink:#27211e;
+  --ag-muted:#635953;
+  --ag-line:#ebe2dc;
+  --ag-orange:#b7431d;
+  min-width:0;
+}
+.main:has(> #tela-agenda.ativa), .main:has(> #tela-agenda.active) { min-width:0; }
+#tela-agenda .agenda-topo {
+  align-items:center; justify-content:space-between; flex-wrap:wrap;
+  gap:16px 24px; padding:17px 20px; margin-bottom:12px;
+  background:#fff; border:1px solid var(--ag-line); border-radius:16px;
+  box-shadow:0 4px 14px #46301c08;
+}
+#tela-agenda .agenda-topo h1 {margin:0;color:var(--ag-ink);font-size:24px;line-height:1.18;letter-spacing:-.025em;}
+#tela-agenda #dataAgendaTexto {margin:6px 0 0;color:var(--ag-muted);font-size:14px;font-weight:650;}
+#tela-agenda .agenda-acoes-topo {gap:6px;flex-wrap:wrap;margin:0;}
+#tela-agenda .agenda-acoes-topo button:not(.principal), #tela-agenda #calendarioAgenda {
+  min-height:38px;padding:7px 11px;color:var(--ag-ink);background:#fff;
+  border:1px solid var(--ag-line);border-radius:8px;font-weight:650;
+}
+#tela-agenda .agenda-acoes-topo button:not(.principal):hover {background:#fff4ed;border-color:#e4b7a3;}
+#tela-agenda .agenda-acoes-topo .principal {padding:9px 14px;min-height:38px;background:var(--ag-orange);color:white;border-radius:8px;}
+#tela-agenda .agenda-acoes-topo .principal:hover {background:#9b3618;}
+#tela-agenda button:focus-visible,#tela-agenda input:focus-visible {outline:2px solid var(--ag-orange);outline-offset:2px;}
+#tela-agenda .agenda-busca-linha {margin:0 0 12px;}
+#tela-agenda #buscaAgenda {max-width:340px;min-height:39px;border:1px solid var(--ag-line);border-radius:9px;background:#fff;}
+#tela-agenda #agendaGrade {padding:0;min-height:0;max-width:100%;min-width:0;border:1px solid var(--ag-line);border-radius:14px;}
+#tela-agenda .agenda-scroll {overflow:auto;max-height:max(360px,calc(100dvh - 220px));border-radius:inherit;isolation:isolate;}
+#tela-agenda .agenda-profissional-wrapper {background:#fff;}
+#tela-agenda .agenda-coluna-horarios {position:sticky;left:0;z-index:40;background:#fbf8f6;box-shadow:3px 0 8px #3020160a;}
+#tela-agenda .agenda-cabecalho {z-index:30;background:#faf6f2;color:var(--ag-ink);border-color:var(--ag-line);font-size:13px;}
+#tela-agenda .agenda-coluna-horarios .agenda-cabecalho {z-index:41;}
+#tela-agenda .agenda-horario {color:var(--ag-muted);background:#fbf8f6;font-variant-numeric:tabular-nums;font-weight:650;}
+#tela-agenda .agenda-coluna-profissional,#tela-agenda .agenda-horario,#tela-agenda .agenda-slot {border-color:var(--ag-line);}
+#tela-agenda .agenda-slot:nth-child(even) {background:#fdfbf9;}
+#tela-agenda .agenda-slot:hover {background:#fff1e7;}
+#tela-agenda .agenda-slot::after {display:none;}
+#tela-agenda .hora-slot {color:#7d6c62;opacity:0;}
+#tela-agenda .agenda-slot:hover .hora-slot,#tela-agenda .agenda-slot:focus-within .hora-slot {opacity:1;color:var(--ag-orange);}
+#tela-agenda .agendamento-card {padding:4px 8px;gap:1px;border-radius:8px;box-shadow:0 1px 3px #39241a14;color:var(--ag-ink);}
+#tela-agenda .agendamento-card:hover {box-shadow:0 2px 7px #39241a30;}
+#tela-agenda .agendamento-card strong {font-size:12px;font-weight:750;}
+#tela-agenda .agendamento-card span {color:#4f4540;}
+#tela-agenda .agendamento-card small {color:#823919;}
+#tela-agenda .agendamento-card em {align-self:flex-start;font-size:9px;line-height:1.15;font-style:normal;font-weight:650;margin:0;padding:0 4px;border-radius:8px;background:#ffffffb8;color:#3e3731;}
+#tela-agenda .agenda-bloqueio-card {background:#f4f1ef;border-color:#c9beb6;border-radius:8px;}
+@media (max-width:700px) {
+  #tela-agenda .agenda-topo {padding:12px;gap:10px;}
+  #tela-agenda .agenda-acoes-topo {width:100%;}
+  #tela-agenda .agenda-scroll {max-height:max(360px,calc(100dvh - 270px));}
+}
