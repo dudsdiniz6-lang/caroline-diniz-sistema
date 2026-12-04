@@ -4,6 +4,41 @@
   const idValido = id => /^[1-9][0-9]*$/.test(String(id));
   const dataBR = d => d ? String(d).slice(0,10).split('-').reverse().join('/') : 'Data não informada';
   const comandaDoDebito = p => ['COMANDA','PACOTE'].includes(String(p.origem || '').trim().toUpperCase()) && idValido(p.origem_id) ? String(p.origem_id) : null;
+  const vendaPacote = c => !c.agendamento_id && String(c.forma_origem || '').trim().toLowerCase() === 'pacote';
+  const pacotesDaComanda = async (c, clienteId, unidade) => {
+    const compra = supabaseClient.from('pacotes_clientes');
+    const direta = await compra.select('id,pacotes(nome)').eq('cliente_id',clienteId).eq('comanda_id',c.id);
+    if(direta.error) return [];
+    if(direta.data?.length) return direta.data.map(p=>p.pacotes?.nome).filter(Boolean);
+    if(!vendaPacote(c) || !/^\d{4}-\d{2}-\d{2}$/.test(c.data || '')) return [];
+    const [possiveis, vendas] = await Promise.all([
+      supabaseClient.from('pacotes_clientes').select('id,comanda_id,pacotes(nome)').eq('cliente_id',clienteId).eq('data_compra',c.data),
+      supabaseClient.from('comandas').select('id,forma_origem,agendamento_id').eq('cliente_id',clienteId).eq('unidade_id',unidade).eq('data',c.data).is('agendamento_id',null)
+    ]);
+    if(possiveis.error || vendas.error || possiveis.data?.length !== 1 || vendas.data?.filter(vendaPacote).length !== 1) return [];
+    const pacote=possiveis.data[0];
+    return pacote.comanda_id == null && pacote.pacotes?.nome ? [pacote.pacotes.nome] : [];
+  };
+  const abrirComandaOriginal = window.abrirComanda;
+  if(typeof abrirComandaOriginal==='function') window.abrirComanda = async function(id,...args){
+    const retorno = await abrirComandaOriginal.call(this,id,...args);
+    if(!idValido(id)) return retorno;
+    const modal=document.getElementById('modalConteudo');
+    const titulo=modal?.querySelector('h2');
+    if(titulo?.textContent.trim()!=='Comanda #'+id)return retorno;
+    const vazio=[...modal.querySelectorAll('p')].find(p=>p.textContent.trim()==='Nenhum item lançado.');
+    if(!vazio)return retorno;
+    try{
+      const {data:c,error}=await supabaseClient.from('comandas').select('id,cliente_id,unidade_id,data,forma_origem,agendamento_id').eq('id',id).eq('unidade_id',unidadeAtualId).maybeSingle();
+      if(error || !c || !c.cliente_id)return retorno;
+      const nomes=await pacotesDaComanda(c,c.cliente_id,c.unidade_id);
+      if(vazio.isConnected && titulo.isConnected && (nomes.length || vendaPacote(c))){
+        if(!nomes.length) vazio.textContent='Venda de pacote — nome sem vínculo confirmado.';
+        else vazio.outerHTML='<div class="card"><small>PACOTE</small><ul>'+nomes.map(nome=>'<li><strong>'+esc(nome)+'</strong></li>').join('')+'</ul></div>';
+      }
+    }catch(error){console.error('Erro ao consultar pacote da comanda',error);}
+    return retorno;
+  };
   const htmlItens = (itens, pacotes, nomes, servicoAgenda) => {
     if (!itens.length && !pacotes.length && !servicoAgenda) return '<p>Nenhum item registrado na comanda.</p>';
     const linhas = itens.length ? itens.map(i => [nomes.get(String(i.servico_id)) || i.descricao || 'Item sem nome registrado',Number(i.quantidade || 1),i.valor]) : pacotes.length ? pacotes.map(nome => [nome,1,null]) : [[servicoAgenda,1,null]];
@@ -23,16 +58,13 @@
       const ids = [...new Set(debitos.map(comandaDoDebito).filter(Boolean))];
       const comandas = new Map(); let erroComandas = false;
       for (let p=0;p<ids.length;p+=100) {
-        const lote = await supabaseClient.from('comandas').select('id,data,status,total,subtotal,desconto,cancelada,agendamento_id,comanda_itens(servico_id,descricao,quantidade,valor)').eq('cliente_id',clienteId).eq('unidade_id',unidadeAtualId).in('id',ids.slice(p,p+100));
+        const lote = await supabaseClient.from('comandas').select('id,data,status,total,subtotal,desconto,cancelada,forma_origem,agendamento_id,comanda_itens(servico_id,descricao,quantidade,valor)').eq('cliente_id',clienteId).eq('unidade_id',unidadeAtualId).in('id',ids.slice(p,p+100));
         if (lote.error) { erroComandas = true; continue; }
         for (const c of lote.data || []) if (c.cancelada !== true && !/^cancelad[ao]$/i.test(String(c.status || '').trim())) comandas.set(String(c.id),c);
       }
       const pacotes = new Map();
-      const semItens = [...comandas.values()].filter(c=>!c.comanda_itens?.length).map(c=>c.id);
-      for (let p=0;p<semItens.length;p+=100) {
-        const lote=await supabaseClient.from('pacotes_clientes').select('comanda_id,pacotes(nome)').eq('cliente_id',clienteId).in('comanda_id',semItens.slice(p,p+100));
-        for (const x of lote.data || []) if(x.pacotes?.nome){const k=String(x.comanda_id);if(!pacotes.has(k))pacotes.set(k,[]);pacotes.get(k).push(x.pacotes.nome);}
-      }
+      const candidatas=[...comandas.values()].filter(c=>vendaPacote(c)||!c.comanda_itens?.length);
+      for(let i=0;i<candidatas.length;i+=8) await Promise.all(candidatas.slice(i,i+8).map(async c=>pacotes.set(String(c.id),await pacotesDaComanda(c,clienteId,unidadeAtualId))));
       const servicoPorAgendamento = new Map();
       const agIds = [...new Set([...comandas.values()].map(c=>c.agendamento_id).filter(Boolean))];
       for(let i=0;i<agIds.length;i+=100){
