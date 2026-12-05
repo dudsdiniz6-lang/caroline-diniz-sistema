@@ -1250,3 +1250,23 @@ textarea{
   #tela-agenda .agenda-acoes-topo {width:100%;}
   #tela-agenda .agenda-scroll {max-height:max(360px,calc(100dvh - 270px));}
 }
+
+/* Celular: o menu não disputa largura com a agenda. */
+@media (max-width:900px) {
+  .app { flex-direction:column; width:100%; min-width:0; }
+  .app > .sidebar { width:100%; min-width:0; padding:10px 12px; position:relative; inset:auto; }
+  .app > .sidebar h2 { font-size:16px; margin:0 0 5px; }
+  .app > .sidebar nav { display:flex; flex-direction:row; flex-wrap:nowrap; gap:4px; overflow-x:auto; max-width:100%; padding-bottom:2px; }
+  .app > .sidebar nav button { flex:0 0 auto; min-height:42px; padding:8px 10px; white-space:nowrap; }
+  .app > .main { width:100%; min-width:0; margin-left:0; padding:12px; }
+  #tela-agenda .agenda-topo, #tela-agenda .agenda-acoes-topo { min-width:0; max-width:100%; }
+  #tela-agenda .agenda-acoes-topo button { min-height:44px; }
+  #tela-agenda .agenda-acoes-topo input { width:min(150px,100%); min-height:44px; }
+  #tela-agenda #buscaAgenda { width:100%; max-width:none; min-height:44px; }
+  #tela-agenda #agendaGrade { overflow:hidden; }
+  #tela-agenda .agenda-scroll { width:100%; overflow:auto; max-height:max(320px,calc(100dvh - 245px)); }
+  #tela-agenda .agenda-profissional-wrapper { min-width:100%; width:max-content; }
+  #tela-agenda .agenda-coluna-profissional { min-width:230px; flex:1 0 230px; }
+  #tela-agenda .agenda-cabecalho { padding:14px 10px; }
+  .login-box { width:min(400px,calc(100% - 24px)); }
+}
