@@ -1946,6 +1946,47 @@ if(
     };
     seletor.onchange=carregar;carregar();
   };
+  const montarPrevisaoComissoes = area => {
+    const bloco=document.createElement('details');bloco.className='ao-card';bloco.style.marginTop='14px';
+    bloco.innerHTML='<summary style="cursor:pointer;font-weight:700;font-size:17px">Previsão de comissões</summary><p style="margin:10px 0">Somente comissões de atendimentos. Não inclui vendas, vales nem ajustes de pagamento.</p><form class="relatorios-filtros"><label>Período <select name="periodo"><option value="semana">Semana atual</option><option value="quinzena">Quinzena atual</option><option value="mes" selected>Mês atual</option><option value="personalizado">Personalizado</option></select></label><label>De <input type="date" name="inicio" required></label><label>Até <input type="date" name="fim" required></label><button type="submit" class="principal">Calcular</button></form><p role="status"></p><div data-previsao-resultado></div>';
+    area.querySelector('.ao-painel')?.append(bloco);
+    const form=bloco.querySelector('form'), aviso=bloco.querySelector('[role="status"]'), resultado=bloco.querySelector('[data-previsao-resultado]');
+    const {periodo,inicio,fim}=form.elements;
+    const iso=d=>d.toISOString().slice(0,10);
+    const somar=(d,n)=>new Date(d.getTime()+n*86400000);
+    const datas=()=>{
+      if(periodo.value==='personalizado')return;
+      const hoje=new Date(hojeContas()+'T00:00:00Z'), a=hoje.getUTCFullYear(),m=hoje.getUTCMonth();
+      let de,ate;
+      if(periodo.value==='semana'){de=somar(hoje,-((hoje.getUTCDay()+6)%7));ate=somar(de,6);}
+      else if(periodo.value==='quinzena'){const primeira=hoje.getUTCDate()<=15;de=new Date(Date.UTC(a,m,primeira?1:16));ate=primeira?new Date(Date.UTC(a,m,15)):new Date(Date.UTC(a,m+1,0));}
+      else{de=new Date(Date.UTC(a,m,1));ate=new Date(Date.UTC(a,m+1,0));}
+      inicio.value=iso(de);fim.value=iso(ate);
+    };
+    datas();periodo.onchange=datas;
+    inicio.oninput=fim.oninput=()=>{periodo.value='personalizado';};
+    let versao=0;
+    const buscar=async()=>{
+      const v=++versao, de=inicio.value,ate=fim.value;resultado.replaceChildren();
+      if(!de||!ate||de>ate){aviso.textContent='Informe um período válido.';return;}
+      if((Date.parse(ate)-Date.parse(de))/86400000>366){aviso.textContent='Escolha um período de até um ano.';return;}
+      aviso.textContent='Calculando…';
+      try{
+        const {data,error}=await authClient().rpc('previsao_comissoes_dona',{p_inicio:de,p_fim:ate});
+        if(error)throw error;
+        if(v!==versao||!bloco.isConnected||!loginDonaContas())return;
+        if(!data?.length){aviso.textContent='Nenhuma comissão de atendimento encontrada neste período.';return;}
+        aviso.textContent='Agenda: atendimentos de hoje em diante, agendados ou confirmados e ainda não faturados. Os valores podem mudar.';
+        const valor=(x,n)=>showMoney(x)+' · '+n+' atendimento(s)';
+        const linhas=data.map(r=>[r.nome,valor(r.gerada,r.qtd_gerada),valor(r.prevista,r.qtd_prevista)+(r.sem_valor?' · '+r.sem_valor+' sem valor-base':''),showMoney(Number(r.gerada)+Number(r.prevista))]);
+        const g=data.reduce((s,r)=>s+Math.round(Number(r.gerada)*100),0),p=data.reduce((s,r)=>s+Math.round(Number(r.prevista)*100),0);
+        linhas.push(['Total',showMoney(g/100),showMoney(p/100),showMoney((g+p)/100)]);
+        resultado.append(tabelaContas(['Profissional','Geradas e não pagas','Previstas pela agenda','Total estimado'],linhas));
+      }catch{if(v===versao&&bloco.isConnected)aviso.textContent='Não foi possível calcular a previsão.';}
+    };
+    form.onsubmit=e=>{e.preventDefault();buscar();};
+    bloco.addEventListener('toggle',()=>{if(bloco.open && versao===0)buscar();});
+  };
   window.carregarAnaliseNumeros = async () => {
     const area = document.getElementById('areaAnaliseNumeros');
     if (!area) return;
@@ -2040,6 +2081,7 @@ if(
       area.innerHTML = '<div class="relatorios-filtros"><div><label for="analise-ano-gestora">Ano</label><select id="analise-ano-gestora">' + options + '</select></div><div><button type="button" data-sair-analise>Sair da análise</button> <button type="button" data-senha-analise>Criar ou alterar senha da análise</button></div></div><div data-form-senha></div>' + painelAnaliseOperacional(data || [],year);
       area.querySelector('select').onchange = window.carregarAnaliseNumeros;
       montarDestaquesMensais(area,data || [],year);
+      montarPrevisaoComissoes(area);
       area.querySelector('[data-senha-analise]').onclick = () => {
         const box = area.querySelector('[data-form-senha]');
         box.innerHTML = '<form class="relatorios-filtros"><div><label for="analise-nova-senha">Nova senha da análise</label><input id="analise-nova-senha" type="password" autocomplete="new-password" minlength="12" required></div><div><button class="principal" type="submit">Salvar nova senha</button><p role="status"></p></div></form>';
