@@ -207,3 +207,28 @@
   }
 
 }
+
+/* Previsão de comissões: alinhamento local, sem afetar os outros relatórios. */
+.ao-card:has(> [data-previsao-resultado]) { padding: clamp(14px, 2.5vw, 24px); }
+[data-previsao-resultado] { min-width: 0; max-width: 1100px; margin-inline: auto; }
+[data-previsao-resultado] .relatorio-tabela-container {
+  border: 1px solid #ebe2dc; border-radius: 12px; overflow-x: auto;
+}
+[data-previsao-resultado] .relatorio-tabela {
+  width: 100%; min-width: 630px; margin-inline: auto; table-layout: fixed;
+}
+[data-previsao-resultado] .relatorio-tabela :is(th,td) {
+  text-align: center; vertical-align: middle; padding: 13px 10px;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+[data-previsao-resultado] .relatorio-tabela :is(th,td):first-child {
+  width: 25%; text-align: left; padding-inline-start: 16px;
+}
+[data-previsao-resultado] .relatorio-tabela thead th { background: #f8f3ef; color: #44362f; }
+[data-previsao-resultado] .relatorio-tabela tbody tr:nth-child(even):not(:last-child) { background: #fdfbf9; }
+[data-previsao-resultado] .relatorio-tabela tbody tr:last-child { background: #fff0e7; color: #8d351a; font-weight: 700; }
+[data-previsao-resultado] .relatorio-tabela tbody tr:last-child td { border-top: 1px solid #eed5c7; }
+@media (max-width: 700px) {
+  [data-previsao-resultado] .relatorio-tabela { min-width: 545px; }
+  [data-previsao-resultado] .relatorio-tabela :is(th,td) { padding: 10px 8px; font-size: 12px; }
+}
