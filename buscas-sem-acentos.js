@@ -263,30 +263,25 @@ agendamentos = agendamentos.filter(a => {
                   const horarioFim =
                     String(b.horario_fim).slice(0, 5);
 
-                  const top =
-                    calcularTopAgenda(horarioInicio);
+                  // Usa a mesma origem e escala dos horários da grade.
+                  const inicioGrade = horarioParaMinutos(horarios[0] || '00:00');
+                  const pxPorMinuto = alturaBlocoAgenda / 30;
+                  const top = Math.max(0,
+                    (horarioParaMinutos(horarioInicio) - inicioGrade) * pxPorMinuto);
+                  const bottom = Math.min(alturaAgenda,
+                    (horarioParaMinutos(horarioFim) - inicioGrade) * pxPorMinuto);
 
-                  const inicioMin =
-                    horarioParaMinutos(horarioInicio);
-
-                  const fimMin =
-                    horarioParaMinutos(horarioFim);
-
-                  const duracao =
-                    fimMin - inicioMin;
-
-                  const altura = Math.max(
-                    (duracao / 30) *
-                      alturaBlocoAgenda - 6,
-                    42
-                  );
+                  if (!(bottom > top)) return '';
 
                   return `
                     <div
                       class="agenda-bloqueio-card"
                       style="
-                        top:${top + 4}px;
-                        height:${altura}px;
+                        top:${top}px;
+                        height:${bottom - top}px;
+                        left:0;
+                        right:0;
+                        box-sizing:border-box;
                       "
                       onclick="
                         event.stopPropagation();
