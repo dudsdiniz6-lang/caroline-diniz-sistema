@@ -874,4 +874,22 @@ window.carregarServicos = async function(mantereFoco = false){
       item.onclick=()=>selecionarClienteAgendamento(c.id,c.nome);r.append(item);
     }
   };
+  // Seletor do serviço principal no modal da Agenda.
+  window.filtrarServicosAgendamento = function(){
+    const termo=normalizarBusca(document.getElementById('agServicoBusca')?.value);
+    const resultado=document.getElementById('resultadoBuscaServicosAgendamento');
+    if(!resultado)return;
+    resultado.replaceChildren();
+    if(!termo)return;
+    const filtrados=servicosAgendamentoCache.map(servico=>({servico,nome:normalizarBusca(servico.nome)}))
+      .filter(x=>x.nome.includes(termo))
+      .sort((a,b)=>Number(b.nome===termo)-Number(a.nome===termo))
+      .slice(0,10);
+    for(const {servico} of filtrados){
+      const item=document.createElement('div'), nome=document.createElement('strong'), detalhes=document.createElement('small');
+      item.className='item-busca';nome.textContent=servico.nome;
+      detalhes.textContent=dinheiro(servico.valor)+' • '+(servico.duracao || 30)+' min';
+      item.onclick=()=>selecionarServicoAgendamento(servico.id);item.append(nome,detalhes);resultado.append(item);
+    }
+  };
 })();
