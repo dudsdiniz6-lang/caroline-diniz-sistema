@@ -529,6 +529,10 @@ window.carregarClientes = async function(pagina = 0){
           Histórico
         </button>
 
+        ${pode("clientes_visualizar") && pode("pacotes_visualizar") ? `
+          <button type="button" onclick="abrirPacotesAtivosCliente(${Number(cliente.id)})">Pacotes ativos</button>
+        ` : ""}
+
         <button
           onclick="abrirVendaCreditoCliente(${Number(cliente.id)})"
         >
@@ -891,5 +895,39 @@ window.carregarServicos = async function(mantereFoco = false){
       detalhes.textContent=dinheiro(servico.valor)+' • '+(servico.duracao || 30)+' min';
       item.onclick=()=>selecionarServicoAgendamento(servico.id);item.append(nome,detalhes);resultado.append(item);
     }
+  };
+  window.abrirPacotesAtivosCliente = async function(clienteId){
+    if(!/^[1-9][0-9]*$/.test(String(clienteId)) || !pode('clientes_visualizar') || !pode('pacotes_visualizar'))return;
+    const unidade=unidadeAtualId;
+    abrirModal('<h2>Pacotes ativos</h2><div data-pacotes-ativos-cliente role="status">Consultando pacotes…</div><button type="button" onclick="fecharModal()">Fechar</button>');
+    const alvo=document.querySelector('#modalConteudo [data-pacotes-ativos-cliente]');
+    if(!alvo)return;
+    const inserir=(pai,tag,txt)=>{const n=document.createElement(tag);n.textContent=txt;pai.append(n);return n;};
+    try{
+      const cli=await supabaseClient.from('clientes').select('nome').eq('id',clienteId).eq('unidade_id',unidade).maybeSingle();
+      if(cli.error)throw cli.error;
+      if(!alvo.isConnected||unidade!==unidadeAtualId)return;
+      if(!cli.data){alvo.textContent='Cliente não localizada nesta unidade.';return;}
+      const hoje=formatarDataISO(new Date());
+      const {data,error}=await supabaseClient.from('pacotes_clientes')
+        .select('id,validade,pacotes(nome),pacotes_saldos(quantidade_total,quantidade_usada,cancelado,servicos(nome))')
+        .eq('cliente_id',clienteId).eq('ativo',true).eq('status','Ativo').gte('validade',hoje).order('validade').order('id');
+      if(error)throw error;
+      if(!alvo.isConnected||unidade!==unidadeAtualId||!pode('clientes_visualizar')||!pode('pacotes_visualizar'))return;
+      alvo.replaceChildren();
+      inserir(alvo,'p','Cliente: '+cli.data.nome);
+      const ativos=(data||[]).map(p=>({p,saldos:(p.pacotes_saldos||[]).filter(s=>s.cancelado!==true)})).filter(x=>x.saldos.some(s=>Number(s.quantidade_total||0)-Number(s.quantidade_usada||0)>0));
+      if(!ativos.length){inserir(alvo,'p','Nenhum pacote ativo com sessões restantes.');return;}
+      for(const {p,saldos} of ativos){
+        const card=document.createElement('article');card.className='card';card.style.margin='12px 0';alvo.append(card);
+        inserir(card,'h3',p.pacotes?.nome||'Pacote');
+        inserir(card,'p','Válido até '+String(p.validade).slice(0,10).split('-').reverse().join('/'));
+        const lista=document.createElement('ul');lista.style.cssText='margin:8px 0 0;padding-left:20px';card.append(lista);
+        for(const s of saldos){
+          const total=Number(s.quantidade_total||0),restante=Math.max(0,total-Number(s.quantidade_usada||0));
+          inserir(lista,'li',(s.servicos?.nome||'Serviço')+' — '+restante+' de '+total+' '+(total===1?'sessão restante':'sessões restantes'));
+        }
+      }
+    }catch(e){if(alvo.isConnected)alvo.textContent='Não foi possível consultar os pacotes. Tente novamente.';console.error('Consulta de pacotes da cliente:',e);}
   };
 })();
