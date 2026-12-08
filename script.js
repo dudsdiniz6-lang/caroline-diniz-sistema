@@ -21660,6 +21660,9 @@ async function carregarCreditosClientes(){
                 <button onclick="abrirCarteiraCliente(${c.cliente_id})">
                     Movimentações
                 </button>
+                ${Number(c.saldo)>0 && String(c.unidade_id)===String(unidadeAtualId) ? `
+                  <button type="button" onclick="abrirCancelamentoSaldoCredito(${Number(c.id)}, ${Number(c.saldo)})">Cancelar saldo</button>
+                ` : ""}
 
             </div>
 
@@ -21667,6 +21670,39 @@ async function carregarCreditosClientes(){
 
     });
 
+}
+function abrirCancelamentoSaldoCredito(carteiraId, saldo){
+  const autorizado=()=>pode("financeiro_clientes_visualizar") && pode("financeiro_clientes_creditos") && usuarioLogado?.id && unidadeAtualId;
+  if(!autorizado() || !Number.isSafeInteger(carteiraId) || carteiraId<=0 || !Number.isFinite(saldo) || saldo<=0) return;
+  abrirModal(`
+    <h2>Cancelar saldo do crédito</h2>
+    <p>Saldo a cancelar: <strong>${dinheiro(saldo)}</strong>. As comandas anteriores não serão alteradas. Isso não faz reembolso.</p>
+    <label for="motivoCancelamentoSaldoCredito">Motivo obrigatório</label>
+    <textarea id="motivoCancelamentoSaldoCredito" maxlength="300"></textarea>
+    <button type="button" class="principal" id="confirmarCancelamentoSaldoCredito">Confirmar cancelamento</button>
+    <button type="button" onclick="fecharModal()">Voltar</button>
+  `);
+  const btn=document.getElementById("confirmarCancelamentoSaldoCredito");
+  const campo=document.getElementById("motivoCancelamentoSaldoCredito");
+  const unidade=unidadeAtualId, usuario=usuarioLogado.id;
+  btn.onclick=async()=>{
+    if(btn.disabled || !autorizado() || unidade!==unidadeAtualId || usuario!==usuarioLogado?.id) return;
+    const motivo=campo.value.trim();
+    if(!motivo){alert("Informe o motivo do cancelamento.");campo.focus();return;}
+    btn.disabled=true;
+    try {
+      const {error}=await supabaseClient.rpc("caixa_cancelar_saldo_credito_v1",{
+        p_carteira:carteiraId,p_unidade:unidade,p_saldo:saldo,p_motivo:motivo,p_usuario:usuario
+      });
+      if(error){alert(error.message || "Não foi possível cancelar o saldo.");return;}
+      if(btn.isConnected) fecharModal();
+      carregarCreditosClientes();
+      alert("Saldo cancelado e registrado no histórico.");
+    } catch(erro){
+      console.error(erro);
+      alert("Não foi possível confirmar o resultado. Atualize a lista antes de tentar novamente.");
+    } finally {btn.disabled=false;}
+  };
 }
 async function abrirNovoCreditoCliente(){
   if(!pode("financeiro_clientes_creditos")){
