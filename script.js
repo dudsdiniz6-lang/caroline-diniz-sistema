@@ -13954,6 +13954,7 @@ const itensFuturos = removerDuplicadosFaturamento(
     </label>
   `;
 
+  const saldoFaturamento = await consultarSaldoCreditoFaturamento(agendamentoBase.cliente_id);
   abrirModal(`
     <h2>Faturar cliente</h2>
 
@@ -14110,7 +14111,16 @@ ${
 
     <br>
 
+    ${saldoFaturamento > 0 ? `
+      <div class="card" style="margin-bottom:12px">
+        <strong>Crédito disponível: ${dinheiro(saldoFaturamento)}</strong>
+        <label for="usarCreditoFaturamento">Valor do crédito a abater</label>
+        <input id="usarCreditoFaturamento" type="number" min="0" step="0.01" max="${saldoFaturamento}" value="0" oninput="calcularTotalFaturamentoCliente()">
+        <p id="restanteCreditoFaturamento" aria-live="polite"></p>
+      </div>
+    ` : ""}
     <button
+      id="continuarCreditoFaturamento"
       class="principal"
       onclick="confirmarFaturamentoClienteDia()"
     >
@@ -14169,9 +14179,23 @@ let total =
   if(campo){
     campo.innerText = dinheiro(total);
   }
+  const credito = document.getElementById("usarCreditoFaturamento");
+  const resumo = document.getElementById("restanteCreditoFaturamento");
+  const continuar = document.getElementById("continuarCreditoFaturamento");
+  if(credito && resumo){
+    const valor = Number(credito.value || 0);
+    const valido = credito.validity.valid && Number.isFinite(valor) && valor <= Math.round(total*100)/100;
+    resumo.textContent = valido ? "Restante a pagar: " + dinheiro(Math.max(0, total-valor)) : "Informe um valor até o saldo disponível e o total da comanda.";
+    if(continuar) continuar.textContent = valido && valor>0 && Math.round((total-valor)*100)===0 ? "Revisar quitação com crédito" : "Continuar para pagamento";
+  }
 }
 async function confirmarFaturamentoClienteDia(){
 
+  const creditoCampo = document.getElementById("usarCreditoFaturamento");
+  const creditoDesejado = Number(creditoCampo?.value || 0);
+  if(creditoCampo && (!creditoCampo.validity.valid || !Number.isFinite(creditoDesejado) || creditoDesejado<0)){
+    alert("Confira o valor do crédito informado.");return;
+  }
   const selecionados = Array.from(
     document.querySelectorAll(".itemFaturamentoCliente:checked")
   ).map(item => Number(item.value));
@@ -14331,6 +14355,9 @@ window.comandaProdutoAbertaFaturamento =
   const itensPacote = itensSelecionados.filter(item => item.usar_pacote);
   const itensPagos = itensSelecionados.filter(item => !item.usar_pacote);
 
+  if(creditoDesejado > Math.round(totalReceber*100)/100){alert("O crédito não pode ultrapassar o total da comanda.");return;}
+  if(creditoDesejado > 0 && itensPacote.length){alert("Finalize as sessões de pacote separadamente antes de usar crédito nesta comanda.");return;}
+  const restanteComCredito = Math.round((totalReceber-creditoDesejado)*100)/100;
   if(itensPacote.length > 0){
     for(const item of itensPacote){
       await salvarFaturamentoPacote(item.id);
@@ -14347,8 +14374,10 @@ window.comandaProdutoAbertaFaturamento =
   abrirModal(`
     <h2>Pagamento</h2>
 
-    <p><strong>Total a receber:</strong> ${dinheiro(totalReceber)}</p>
+    <p><strong>Total da comanda:</strong> ${dinheiro(totalReceber)}</p>
+    ${creditoDesejado > 0 ? `<p>Crédito a abater: ${dinheiro(creditoDesejado)}</p><p><strong>Restante:</strong> ${dinheiro(restanteComCredito)}</p>` : ""}
 
+    <div ${creditoDesejado > 0 && restanteComCredito===0 ? "hidden" : ""}>
     <div id="areaPagamentosFaturamento">
       <div class="linha-pagamento">
         <select class="fatFormaPagamento">
@@ -14359,7 +14388,7 @@ window.comandaProdutoAbertaFaturamento =
           class="fatValorPagamento"
           type="number"
           placeholder="Valor"
-          value="${totalReceber.toFixed(2)}"
+          value="${restanteComCredito.toFixed(2)}"
         >
       </div>
     </div>
@@ -14374,6 +14403,7 @@ window.comandaProdutoAbertaFaturamento =
       <option value="deixar_em_aberto">Deixar em aberto</option>
     </select>
 
+    </div>
     <button class="principal" onclick="salvarFaturamentoClienteDiaPago()">
       Confirmar faturamento
     </button>
@@ -14383,8 +14413,10 @@ window.comandaProdutoAbertaFaturamento =
 
   window.itensFaturamentoClienteSelecionados = itensPagos;
   window.totalFaturamentoClienteSelecionado = totalReceber;
+  window.creditoFaturamentoClienteSelecionado = creditoDesejado;
 
   await carregarFormasPagamentoNosSelects();
+  if(creditoDesejado>0) document.querySelectorAll(".fatFormaPagamento option").forEach(o=>{if(/^cr[eé]dito da cliente$/i.test(o.dataset.nome || "")) o.remove();});
 }
 async function carregarFormasPagamentoNosSelects(){
 
@@ -14406,6 +14438,12 @@ async function carregarFormasPagamentoNosSelects(){
       `).join("")}
     `;
   });
+}
+async function consultarSaldoCreditoFaturamento(clienteId){
+  const {data,error}=await supabaseClient.from("carteira_clientes").select("saldo").eq("cliente_id",clienteId).eq("unidade_id",unidadeAtualId).eq("tipo","CREDITO").eq("ativo",true).maybeSingle();
+  if(error){console.error("Consulta de crédito no faturamento:",error);return 0;}
+  const saldo=Number(data?.saldo || 0);
+  return Number.isFinite(saldo) && saldo>0 ? saldo : 0;
 }
 async function buscarCreditoDisponivelCliente(clienteId){
 
@@ -14562,6 +14600,7 @@ async function salvarFaturamentoClienteDiaPago(){
 
   const tipoRecebimento = document.getElementById("fatTipoRecebimento").value;
   const itensPagos = window.itensFaturamentoClienteSelecionados || [];
+  const creditoAplicado = Number(window.creditoFaturamentoClienteSelecionado || 0);
   const totalReceber = Number(window.totalFaturamentoClienteSelecionado || 0);
 
   if(itensPagos.length === 0){
@@ -14677,6 +14716,32 @@ if(existeFaturamentoDuplicado){
     valor: Number(linha.querySelector(".fatValorPagamento").value || 0)
   })).filter(p => p.formaPagamentoId && p.valor > 0);
 
+  if(creditoAplicado>0){
+    try {
+      const itensCredito=await Promise.all(itensPagos.map(async item=>({
+        agendamento_id:item.id, vendedor_id:item.vendedor_id || null,
+        comissao_percentual:await buscarPercentualComissao(item.profissional_id,item.servico_id,item.servicos?.comissao_padrao || 0),
+        comissao_venda_percentual:item.comissao_venda_percentual || 0
+      })));
+      const {data,error}=await supabaseClient.rpc("faturar_cliente_com_credito_v1",{
+        p_unidade:unidadeAtualId,p_usuario:usuarioLogado?.id || null,p_cliente:itensPagos[0].cliente_id,
+        p_produtos:window.comandaProdutoAbertaFaturamento?.id || null,p_total:Math.round(totalReceber*100)/100,
+        p_credito:creditoAplicado,p_pendente:tipoRecebimento==='deixar_em_aberto',p_itens:itensCredito,
+        p_pagamentos:pagamentosInformados.map(p=>({forma_pagamento_id:p.formaPagamentoId,valor:p.valor}))
+      });
+      if(error)throw error;
+      window.creditoFaturamentoClienteSelecionado=0;
+      if(botaoConfirmar?.isConnected) fecharModal();
+      alert("Faturamento concluído com crédito da cliente.");
+      await Promise.allSettled([carregarAgenda(),carregarComandas(),carregarPendenciasFinanceiras()]);
+      registrarHistoricoOperacao("faturamento_cliente",String(data),"Cliente faturada com crédito",{credito:creditoAplicado,total:totalReceber}).catch(console.error);
+    } catch(erro){
+      alert(erro.message || "Não foi possível confirmar o faturamento. Confira a lista de comandas antes de tentar novamente.");
+    } finally {
+      if(botaoConfirmar){botaoConfirmar.dataset.salvando="false";botaoConfirmar.disabled=false;botaoConfirmar.innerText="Confirmar faturamento";}
+    }
+    return;
+  }
   if(tipoRecebimento === "receber_agora"){
 
     if(pagamentosInformados.length === 0){
