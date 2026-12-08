@@ -21719,9 +21719,18 @@ async function abrirNovoCreditoCliente(){
       <option value="BONUS">Bônus</option>
     </select>
 
+    <label for="creditoMotivo">Motivo do lançamento</label>
+    <select id="creditoMotivo" onchange="document.getElementById('creditoPagamentoCampos').hidden=this.value==='Correção de cobrança';">
+      <option>Pagamento antecipado</option>
+      <option>Correção de cobrança</option>
+      <option>Vale-presente</option>
+      <option>Outros</option>
+    </select>
+
     <label>Valor</label>
     <input id="creditoValor" type="number" min="0" step="0.01">
 
+    <div id="creditoPagamentoCampos">
     <label>Forma de pagamento</label>
     <select id="creditoFormaPagamento">
       <option value="">Selecione</option>
@@ -21730,7 +21739,8 @@ async function abrirNovoCreditoCliente(){
       `).join("")}
     </select>
 
-    <label>Observação</label>
+    </div>
+    <label>Observação (obrigatória para correções e outros)</label>
     <textarea id="creditoObservacao"></textarea>
 
     <button class="principal" onclick="salvarNovoCredito()">
@@ -21754,7 +21764,15 @@ async function salvarNovoCredito(){
   const tipo = document.getElementById("creditoTipo").value;
   const valor = Number(document.getElementById("creditoValor").value || 0);
   const formaPagamentoId = Number(document.getElementById("creditoFormaPagamento").value);
-  const observacao = document.getElementById("creditoObservacao").value.trim();
+  const motivo = document.getElementById("creditoMotivo").value;
+  const detalhe = document.getElementById("creditoObservacao").value.trim();
+  const semEntrada = motivo === "Correção de cobrança";
+  if (!["Pagamento antecipado", "Correção de cobrança", "Vale-presente", "Outros"].includes(motivo)) return;
+  if ((semEntrada || motivo === "Outros") && !detalhe) {
+    alert("Descreva o motivo do crédito.");
+    return;
+  }
+  const observacao = detalhe ? motivo + ": " + detalhe : motivo;
 
   if(!clienteId){
     alert("Selecione uma cliente.");
@@ -21766,7 +21784,7 @@ async function salvarNovoCredito(){
     return;
   }
 
-  if(!formaPagamentoId){
+  if(!semEntrada && !formaPagamentoId){
     alert("Selecione a forma de pagamento.");
     return;
   }
@@ -21778,6 +21796,10 @@ async function salvarNovoCredito(){
     .eq("tipo", tipo)
     .maybeSingle();
 
+  if(carteiraResp.error){
+    alert("Não foi possível consultar a carteira da cliente.");
+    return;
+  }
   let carteiraId = null;
   let novoSaldo = valor;
 
@@ -21829,7 +21851,7 @@ async function salvarNovoCredito(){
       carteira_id: carteiraId,
       cliente_id: clienteId,
       tipo: "ENTRADA",
-      origem: "COMPRA",
+      origem: semEntrada ? "AJUSTE" : "COMPRA",
       origem_id: null,
       valor,
       data: new Date().toISOString(),
@@ -21837,6 +21859,7 @@ async function salvarNovoCredito(){
       usuario_id: usuarioLogado?.id || null
     }]);
 
+  if(!semEntrada){
   await supabaseClient
     .from("financeiro_lancamentos")
     .insert([{
@@ -21858,6 +21881,7 @@ async function salvarNovoCredito(){
     formaPagamentoId,
     valor
   );
+  }
 
   await registrarHistoricoOperacao(
     "credito_cliente",
@@ -21869,7 +21893,8 @@ async function salvarNovoCredito(){
       tipo,
       valor,
       novo_saldo: novoSaldo,
-      forma_pagamento_id: formaPagamentoId,
+      forma_pagamento_id: semEntrada ? null : formaPagamentoId,
+      motivo,
       observacao
     }
   );
