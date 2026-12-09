@@ -16922,8 +16922,70 @@ if(retornos.length === 0){
   );
 
 }
+function escaparPainelDashboard(valor){
+  return String(valor ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+async function paginarReativacaoDashboard(montar){
+  const lista=[];
+  for(let i=0;;i+=500){
+    const {data,error}=await montar().range(i,i+499);
+    if(error) throw error;
+    lista.push(...(data || []));
+    if(!data || data.length<500) return lista;
+  }
+}
+async function buscarReativacaoDashboard(hoje){
+  if(!pode("retornos_visualizar") || !unidadeAtualId) return [];
+  const [visitas,comandas,clientes]=await Promise.all([
+    paginarReativacaoDashboard(()=>supabaseClient.from("agendamentos").select("id,cliente_id,data").eq("unidade_id",unidadeAtualId).eq("status","Finalizado").lte("data",hoje).order("id")),
+    paginarReativacaoDashboard(()=>supabaseClient.from("comandas").select("id,cliente_id,data,comanda_itens(id,servico_id,servicos(nome))").eq("unidade_id",unidadeAtualId).lte("data",hoje).in("status",["Fechada","A Receber"]).or("cancelada.eq.false,cancelada.is.null").order("id")),
+    paginarReativacaoDashboard(()=>supabaseClient.from("clientes").select("id,nome,telefone").eq("ativo",true).order("id"))
+  ]);
+  const ultimas=new Map(), ancoras=new Map();
+  const marcar=(id,data)=>{if(id!=null && data && data>(ultimas.get(String(id))||""))ultimas.set(String(id),data);};
+  visitas.forEach(v=>marcar(v.cliente_id,v.data));
+  comandas.forEach(c=>{
+    if(c.cliente_id==null)return;
+    const item=(c.comanda_itens || []).filter(i=>i.servico_id!=null).sort((a,b)=>Number(b.id)-Number(a.id))[0];
+    if(!item)return;
+    marcar(c.cliente_id,c.data);
+    const k=String(c.cliente_id), anterior=ancoras.get(k);
+    if(!anterior || c.data>=anterior.data)ancoras.set(k,{data:c.data,item});
+  });
+  const candidatos=clientes.flatMap(c=>{
+    const data=ultimas.get(String(c.id));
+    const dias=(Date.parse(hoje)-Date.parse(data))/86400000;
+    if(!data || dias<60)return [];
+    const item=ancoras.get(String(c.id))?.item;
+    return [{clienteId:c.id,clienteNome:c.nome,telefone:c.telefone,comandaItemId:item?.id,servicoId:item?.servico_id,servicoNome:item?.servicos?.nome || "Reativação",profissionalNome:"—",dataRetorno:data,ultimaVisita:data,dias,reativacao:true}];
+  });
+  const porCliente=new Map(candidatos.map(c=>[String(c.clienteId),c])), ids=candidatos.map(c=>c.clienteId);
+  for(let i=0;i<ids.length;i+=100){
+    const contatos=await paginarReativacaoDashboard(()=>supabaseClient.from("retornos_contatos").select("cliente_id,comanda_item_id,servico_id,contato_em,contato_por_nome").eq("contato_realizado",true).in("cliente_id",ids.slice(i,i+100)).order("comanda_item_id"));
+    contatos.forEach(c=>{
+      const r=porCliente.get(String(c.cliente_id));
+      if(c.contato_em && String(c.contato_em).slice(0,10)>=r.ultimaVisita && (!r.contatoEm || Date.parse(c.contato_em)>Date.parse(r.contatoEm))){
+        Object.assign(r,{contatoRealizado:true,contatoEm:c.contato_em,contatoPorNome:c.contato_por_nome,comandaItemId:c.comanda_item_id,servicoId:c.servico_id});
+      }
+    });
+  }
+  return candidatos.sort((a,b)=>Number(!!a.contatoRealizado)-Number(!!b.contatoRealizado)||b.dias-a.dias);
+}
+function abrirReativacaoDashboard(){
+  if(!pode("retornos_visualizar"))return;
+  const esc=escaparPainelDashboard;
+  const lista=window.listaReativacaoDashboard || [];
+  const linhas=lista.map(r=>{
+    const id=Number(r.comandaItemId), tel=String(r.telefone || "").replace(/\D/g,"");
+    const whatsapp=tel && (tel.length<=11 ? "55"+tel : tel);
+    const contato=r.contatoRealizado ? "Contato realizado" : "A contatar";
+    const detalhe=r.contatoRealizado && pode("retornos_contatos_realizados") && r.contatoEm ? " · " + new Date(r.contatoEm).toLocaleString("pt-BR") + (r.contatoPorNome ? " por " + r.contatoPorNome : "") : "";
+    return '<div class="card"><strong>'+esc(r.clienteNome)+'</strong><p>'+r.dias+' dias sem atendimento · '+esc(r.ultimaVisita.split('-').reverse().join('/'))+'</p><p>'+esc(contato+detalhe)+'</p>'+(whatsapp?'<a href="https://wa.me/'+whatsapp+'" target="_blank" rel="noopener noreferrer">WhatsApp</a> ':'')+(pode("retornos_marcar_contato") && Number.isSafeInteger(id) && id>0 ? '<button type="button" onclick="alternarContatoRetorno('+id+',true)">'+(r.contatoRealizado?'Desfazer contato':'Marcar contato')+'</button>' : '')+'</div>';
+  }).join("");
+  abrirModal('<h2>Clientes para reativar</h2><p>Sem atendimento há 60 dias ou mais, considerando qualquer procedimento.</p><div style="max-height:65vh;overflow-y:auto">'+(linhas || '<p>Nenhuma cliente para reativar.</p>')+'</div><button onclick="fecharModal()">Fechar</button>');
+}
 async function alternarContatoRetorno(
-  comandaItemId
+  comandaItemId, reativacao = false
 ){
   if(!pode("retornos_marcar_contato")){
   alert(
@@ -16932,8 +16994,7 @@ async function alternarContatoRetorno(
   return;
 }
 
-  const retorno =
-    window.retornosDashboardCache?.[
+  const retorno = (reativacao ? window.reativacaoDashboardCache : window.retornosDashboardCache)?.[
       String(comandaItemId)
     ];
 
@@ -17025,6 +17086,7 @@ async function alternarContatoRetorno(
 
 
 await carregarDashboard();
+if(reativacao){abrirReativacaoDashboard();return;}
 
 abrirListaRetornosDashboard(
   novoEstado
@@ -17063,8 +17125,9 @@ if(
     tipo === "realizados";
 
 
+  const reativadosContatados = (window.listaReativacaoDashboard || []).filter(r=>r.contatoRealizado && !todosRetornos.some(t=>String(t.comandaItemId)===String(r.comandaItemId)));
   const lista =
-    todosRetornos.filter(
+    (mostrarRealizados ? todosRetornos.concat(reativadosContatados) : todosRetornos).filter(
       retorno =>
         mostrarRealizados
           ? retorno.contatoRealizado === true
@@ -17168,7 +17231,7 @@ if(
                         font-size:16px;
                       "
                     >
-                      ${retorno.clienteNome}
+                      ${escaparPainelDashboard(retorno.clienteNome)}
                     </strong>
 
                     <span
@@ -17177,7 +17240,7 @@ if(
                         margin-top:4px;
                       "
                     >
-                      ${retorno.servicoNome}
+                      ${escaparPainelDashboard(retorno.servicoNome)}
                     </span>
 
                     <small
@@ -17186,7 +17249,7 @@ if(
                         margin-top:4px;
                       "
                     >
-                      Retorno previsto:
+                      ${retorno.reativacao ? "Último atendimento:" : "Retorno previsto:"}
                       ${dataRetorno}
                     </small>
 
@@ -17207,7 +17270,7 @@ if(
                       "
                     >
                       Telefone:
-                      ${retorno.telefone || "-"}
+                      ${escaparPainelDashboard(retorno.telefone || "-")}
                     </small>
 
                     ${
@@ -17225,7 +17288,7 @@ if(
                             ${dataContato}
                             ${
                               retorno.contatoPorNome
-                                ? ` por ${retorno.contatoPorNome}`
+                                ? ` por ${escaparPainelDashboard(retorno.contatoPorNome)}`
                                 : ""
                             }
                           </small>
@@ -17265,7 +17328,7 @@ if(
     }"
     onclick="
       alternarContatoRetorno(
-        '${retorno.comandaItemId}'
+        '${retorno.comandaItemId}', ${retorno.reativacao === true}
       )
     "
   >
@@ -17364,16 +17427,17 @@ retornosProximos.forEach(
   .select(`
     *,
     profissionais(nome),
-    comanda_itens(valor, comissao_percentual)
+    comanda_itens(valor, comissao_percentual, profissional_id, servico_id)
   `)
   .eq("data", hoje)
-  .neq("cancelada", true);
+  .eq("unidade_id", unidadeAtualId)
+  .or("cancelada.eq.false,cancelada.is.null");
 
   const agendamentosResp = await supabaseClient
     .from("agendamentos")
-    .select("*")
+    .select("id,status,profissional_id,profissionais(nome)")
     .eq("data", hoje)
-    .neq("status", "Cancelado");
+    .eq("unidade_id", unidadeAtualId);
 
   const caixaResp = await supabaseClient
     .from("caixas")
@@ -17381,93 +17445,35 @@ retornosProximos.forEach(
     .eq("status", "Aberto")
     .maybeSingle();
 
-  const clientesResp = await supabaseClient
-    .from("clientes")
-    .select("*")
-    .eq("ativo", true);
-  const metasResp = await supabaseClient
-  .from("metas_financeiras")
-  .select("*")
-  .eq("unidade_id", unidadeAtualId)
-  .eq("ativo", true);
-
-  const comandas = comandasResp.data || [];
-  const agendamentos = agendamentosResp.data || [];
-  const clientes = clientesResp.data || [];
-  const metas = metasResp.data || [];
-
-const metaDiaria =
-  Number(metas.find(m => m.tipo === "diaria")?.valor || 0);
-
-const metaSemanal =
-  Number(metas.find(m => m.tipo === "semanal")?.valor || 0);
-
-const metaMensal =
-  Number(metas.find(m => m.tipo === "mensal")?.valor || 0);
-
-const metaAnual =
-  Number(metas.find(m => m.tipo === "anual")?.valor || 0);
-
-  const faturamentoHoje = comandas
-    .reduce((soma, c)=> soma + Number(c.total || 0), 0);
-  const rankingProfissionais = {};
-
-comandas.forEach((comanda)=>{
-
-  const profissional =
-    comanda.profissionais?.nome || "Sem profissional";
-
-  if(!rankingProfissionais[profissional]){
-    rankingProfissionais[profissional] = {
-      faturamento: 0,
-      atendimentos: 0,
-      comissao: 0
-    };
-  }
-
-  rankingProfissionais[profissional].faturamento +=
-    Number(comanda.total || 0);
-
-  rankingProfissionais[profissional].atendimentos += 1;
-
-  (comanda.comanda_itens || []).forEach(item=>{
-    rankingProfissionais[profissional].comissao +=
-      Number(item.valor || 0) *
-      (Number(item.comissao_percentual || 0) / 100);
-  });
-
-});
-
-const rankingOrdenado = Object.entries(rankingProfissionais)
-  .map(([nome, dados]) => ({ nome, ...dados }))
-  .sort((a,b) => b.faturamento - a.faturamento);
-
-const profissionalTop =
-  rankingOrdenado[0]?.nome || "-";
-
-const profissionalMaisAtendimentos =
-  [...rankingOrdenado]
-    .sort((a,b) => b.atendimentos - a.atendimentos)[0]?.nome || "-";
-
-const comissaoHoje =
-  rankingOrdenado.reduce((soma, p)=> soma + Number(p.comissao || 0), 0);
-
-  const clientesAtendidos = agendamentos
-    .filter(a => a.status === "Finalizado")
-    .length;
-
-  const totalAgenda = agendamentos.length;
-
-  const ticketMedio =
-    comandas.length > 0
-      ? faturamentoHoje / comandas.length
-      : 0;
-  const inicioSemana = new Date();
-inicioSemana.setDate(inicioSemana.getDate() - inicioSemana.getDay());
-
-const inicioMes = new Date();
-inicioMes.setDate(1);
-
+  const metasResp = await supabaseClient.from("metas_financeiras").select("valor").eq("unidade_id",unidadeAtualId).eq("ativo",true).eq("tipo","anual").limit(1);
+  const metaAnual=Number(metasResp.data?.[0]?.valor || 0);
+  const comandas=(comandasResp.data || []).filter(c=>["Fechada","A Receber"].includes(c.status) && c.forma_origem!=="credito");
+  const agendamentos=(agendamentosResp.data || []).filter(a=>!["cancelado","cancelada","reagendado","reagendada"].includes(String(a.status || "").trim().toLowerCase()));
+  const atendidos=agendamentos.filter(a=>a.status==="Finalizado");
+  const faturamentoHoje=comandas.reduce((s,c)=>s+Number(c.total || 0),0);
+  const clientesAtendidos=atendidos.length;
+  const totalAgenda=agendamentos.length;
+  const ticketMedio=comandas.length ? faturamentoHoje/comandas.length : 0;
+  const valores=new Map(), volumes=new Map();
+  const somar=(m,id,nome,valor)=>{
+    if(!id || !nome)return;
+    const anterior=m.get(String(id));
+    m.set(String(id),{nome,valor:(anterior?.valor || 0)+valor});
+  };
+  const nomesProfissionais=new Map(agendamentos.filter(a=>a.profissional_id && a.profissionais?.nome).map(a=>[String(a.profissional_id),a.profissionais.nome]));
+  let comissaoHoje=0;
+  comandas.forEach(c=>(c.comanda_itens || []).forEach(i=>{
+    const valor=Number(i.valor || 0);
+    if(i.servico_id) somar(valores,i.profissional_id || c.profissional_id,nomesProfissionais.get(String(i.profissional_id || c.profissional_id)) || (String(i.profissional_id || c.profissional_id)===String(c.profissional_id) ? c.profissionais?.nome : null),valor);
+    comissaoHoje+=valor*Number(i.comissao_percentual || 0)/100;
+  }));
+  atendidos.forEach(a=>somar(volumes,a.profissional_id,a.profissionais?.nome,1));
+  const lideres=m=>{
+    const max=Math.max(0,...Array.from(m.values(),v=>v.valor));
+    return max>0 ? Array.from(m.values()).filter(v=>v.valor===max).map(v=>v.nome).sort().join(", ") : "—";
+  };
+  const profissionalTop=escaparPainelDashboard(lideres(valores));
+  const profissionalMaisAtendimentos=escaparPainelDashboard(lideres(volumes));
 const inicioAno = new Date(new Date().getFullYear(), 0, 1);
 
 async function calcularFaturamentoPeriodo(inicio, fim){
@@ -17476,14 +17482,13 @@ async function calcularFaturamentoPeriodo(inicio, fim){
     .select("total")
     .gte("data", formatarDataISO(inicio))
     .lte("data", formatarDataISO(fim))
-    .neq("cancelada", true);
+    .eq("unidade_id", unidadeAtualId)
+    .or("cancelada.eq.false,cancelada.is.null");
 
   return (resp.data || [])
     .reduce((soma, c)=> soma + Number(c.total || 0), 0);
 }
 
-const faturamentoSemana = await calcularFaturamentoPeriodo(inicioSemana, new Date());
-const faturamentoMes = await calcularFaturamentoPeriodo(inicioMes, new Date());
 const faturamentoAno = await calcularFaturamentoPeriodo(inicioAno, new Date());
 
 function porcentagemMeta(valor, meta){
@@ -17491,19 +17496,14 @@ function porcentagemMeta(valor, meta){
   return Math.min((valor / meta) * 100, 100);
 }
 
-  const clientesRisco = clientes.filter(c => {
-
-    if(!c.ultima_visita) return false;
-
-    const ultima = new Date(c.ultima_visita);
-    const hojeData = new Date();
-
-    const dias =
-      (hojeData - ultima) / (1000 * 60 * 60 * 24);
-
-    return dias >= 60;
-
-  }).length;
+  let erroReativacao=false;
+  window.listaReativacaoDashboard=[];
+  window.reativacaoDashboardCache={};
+  try {
+    window.listaReativacaoDashboard=await buscarReativacaoDashboard(hoje);
+    window.reativacaoDashboardCache=Object.fromEntries(window.listaReativacaoDashboard.filter(r=>r.comandaItemId).map(r=>[String(r.comandaItemId),r]));
+  } catch(erro) { erroReativacao=true; console.error("Lista de reativação:",erro); }
+  const clientesRisco=window.listaReativacaoDashboard.length;
   const retornosPendentes =
   retornosProximos.filter(
     retorno =>
@@ -17513,7 +17513,7 @@ const retornosRealizados =
   retornosProximos.filter(
     retorno =>
       retorno.contatoRealizado === true
-  ).length;
+  ).length + window.listaReativacaoDashboard.filter(r=>r.contatoRealizado && !window.retornosDashboardCache[String(r.comandaItemId)]).length;
 
 const htmlRetornosDashboard =
   erroRetornosDashboard
@@ -17849,11 +17849,13 @@ const htmlRetornosDashboard =
       <div class="dashboard-card">
   <h3>Profissional destaque hoje</h3>
   <strong>${profissionalTop}</strong>
+  <small>Maior valor em serviços faturados</small>
 </div>
 
 <div class="dashboard-card">
   <h3>Mais atendimentos hoje</h3>
   <strong>${profissionalMaisAtendimentos}</strong>
+  <small>Mais agendamentos finalizados</small>
 </div>
 
 <div class="dashboard-card">
@@ -17861,10 +17863,7 @@ const htmlRetornosDashboard =
   <strong>${dinheiro(comissaoHoje)}</strong>
 </div>
 
-      <div class="dashboard-card">
-  <h3>Clientes em risco</h3>
-  <strong>${clientesRisco}</strong>
-</div>
+${pode("retornos_visualizar") ? `<div class="dashboard-card"><h3>Clientes para reativar</h3><strong>${erroReativacao ? "—" : clientesRisco}</strong><small>60 dias ou mais sem atendimento</small>${erroReativacao ? "<p>Não foi possível carregar a lista.</p>" : `<button type="button" onclick="abrirReativacaoDashboard()">Ver lista</button>`}</div>` : ""}
 ${pode("retornos_visualizar") ? `
   <div
     class="dashboard-card"
@@ -17886,8 +17885,6 @@ ${pode("retornos_visualizar") ? `
     </small>
   </div>
 ` : ""}
-  </small>
-</div>
 
 
 ${pode("retornos_visualizar") &&
@@ -17912,32 +17909,6 @@ pode("retornos_contatos_realizados") ? `
     </small>
   </div>
 ` : ""}
-  </small>
-</div>
-
-<div class="dashboard-card">
-  <h3>Meta diária</h3>
-  <strong>${dinheiro(faturamentoHoje)} / ${dinheiro(metaDiaria)}</strong>
-  <div class="barra-meta">
-    <div style="width:${porcentagemMeta(faturamentoHoje, metaDiaria)}%"></div>
-  </div>
-</div>
-
-<div class="dashboard-card">
-  <h3>Meta semanal</h3>
-  <strong>${dinheiro(faturamentoSemana)} / ${dinheiro(metaSemanal)}</strong>
-  <div class="barra-meta">
-    <div style="width:${porcentagemMeta(faturamentoSemana, metaSemanal)}%"></div>
-  </div>
-</div>
-
-<div class="dashboard-card">
-  <h3>Meta mensal</h3>
-  <strong>${dinheiro(faturamentoMes)} / ${dinheiro(metaMensal)}</strong>
-  <div class="barra-meta">
-    <div style="width:${porcentagemMeta(faturamentoMes, metaMensal)}%"></div>
-  </div>
-</div>
 
 <div class="dashboard-card">
   <h3>Meta anual</h3>
@@ -17949,19 +17920,6 @@ pode("retornos_contatos_realizados") ? `
 
 </div>
 
-<div class="dashboard-ranking">
-
-  <h2>Ranking de profissionais hoje</h2>
-
-  ${rankingOrdenado.length ? rankingOrdenado.map((p, index)=>`
-    <div class="ranking-linha">
-      <span>${index + 1}. ${p.nome}</span>
-      <strong>${dinheiro(p.faturamento)}</strong>
-      <small>${p.atendimentos} atendimento(s) • Comissão ${dinheiro(p.comissao)}</small>
-    </div>
-  `).join("") : "<p>Nenhum faturamento hoje.</p>"}
-
-</div>
 
 `;
 }
