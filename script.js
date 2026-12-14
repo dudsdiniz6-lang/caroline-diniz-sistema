@@ -18820,81 +18820,71 @@ if(pode("prontuarios_ver_proprios") && !pode("prontuarios_ver_todos")){
 }
 
 
-const campoBuscaProntuario = document.getElementById("buscaProntuario");
-
-const buscaOriginalProntuario = campoBuscaProntuario?.value || "";
-const busca = buscaOriginalProntuario.toLowerCase().trim();
-
-const fichasFiltradas = busca
-  ? fichas.filter(ficha =>
-      (ficha.clientes?.nome || "").toLowerCase().includes(busca) ||
-      (ficha.anamnese_modelos?.nome || "").toLowerCase().includes(busca)
-    )
-  : fichas;
-
-  area.innerHTML = `
-    <div class="card">
-      <h3>Nova ficha</h3>
-      <p>Vincule um modelo de anamnese a uma cliente.</p>
-      <button class="principal" onclick="abrirModalAnamneseCliente()">
-        Criar ficha
-      </button>
-    </div>
-
-    <div class="card">
-      <h3>Modelos cadastrados</h3>
-      ${modelos.length ? modelos.map(modelo=>`
-        <div class="caixa-linha">
-          <span>${modelo.nome}</span>
-          <div style="display:flex;gap:8px;">
-  <button onclick="abrirModalModeloAnamnese(${modelo.id})">
-    Editar
-  </button>
-
-  <button onclick="abrirPerguntasModeloAnamnese(${modelo.id})">
-    Perguntas
-  </button>
-</div>
+  const estado = window.estadoListaProntuarios ||= { aba:"fichas", busca:"", status:"" };
+  const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const normalizar = v => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  const opcoes = ["Em preenchimento","Finalizado","Assinado"];
+  const idSeguro = id => /^\d+$/.test(String(id)) ? String(id) : "";
+  if(modelosResp.error || fichasResp.error){area.textContent="Não foi possível carregar os prontuários.";return;}
+  area.innerHTML = `    <style>
+      #areaProntuarios .pr-lista{grid-column:1/-1;width:100%;min-width:0;background:#fff;border:1px solid #ece5e0;border-radius:16px;padding:clamp(14px,2vw,26px);box-sizing:border-box;color:#25201d}
+      #areaProntuarios .pr-abas,#areaProntuarios .pr-filtros,#areaProntuarios .pr-acoes{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+      #areaProntuarios .pr-abas{padding-bottom:16px;border-bottom:1px solid #eee5df;margin-bottom:18px}
+      #areaProntuarios .pr-btn,#areaProntuarios summary{background:#fff;color:#33281f;border:1px solid #e1d5cd;border-radius:9px;padding:9px 13px;font:inherit;line-height:1.2;cursor:pointer;white-space:nowrap}
+      #areaProntuarios .pr-btn[aria-pressed=true],#areaProntuarios .pr-destaque{background:#a83e16;border-color:#a83e16;color:white}
+      #areaProntuarios .pr-filtros{margin:14px 0} #areaProntuarios .pr-filtros input{flex:1 1 240px;min-width:0;width:auto} #areaProntuarios .pr-filtros select{width:auto}
+      #areaProntuarios .pr-filtros input,#areaProntuarios .pr-filtros select{border:1px solid #e1d5cd;border-radius:9px;padding:10px;background:white;color:inherit;font:inherit}
+      #areaProntuarios .pr-linha{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 0;border-top:1px solid #eee5df}
+      #areaProntuarios .pr-linha strong{overflow-wrap:anywhere} #areaProntuarios .pr-meta{display:block;color:#6b5c53;margin:4px 0}
+      #areaProntuarios .pr-menu{position:relative} #areaProntuarios .pr-menu div{position:absolute;right:0;top:100%;z-index:3;background:#fff;border:1px solid #e1d5cd;border-radius:10px;padding:6px;box-shadow:0 6px 22px #0002} #areaProntuarios .pr-menu button{display:block;width:100%;text-align:left} #areaProntuarios .pr-excluir{color:#9b241c}
+      #areaProntuarios [hidden]{display:none!important}
+    </style>
+    <div class="pr-lista">
+      <nav class="pr-abas" aria-label="Seções de prontuários">
+        <button type="button" class="pr-btn" data-pr-aba="fichas">Fichas de clientes</button>
+        <button type="button" class="pr-btn" data-pr-aba="modelos">Modelos de anamnese</button>
+      </nav>
+      <div data-pr-painel="fichas">
+        <h3>Fichas de clientes</h3>
+        <div class="pr-filtros">
+          <input id="buscaProntuario" type="search" aria-label="Pesquisar por cliente ou modelo" placeholder="Pesquisar por cliente ou modelo…" value="${esc(estado.busca)}">
+          <select id="filtroStatusProntuario" aria-label="Filtrar por status"><option value="">Todos os status</option>${opcoes.map(s => '<option>'+s+'</option>').join('')}</select>
         </div>
-      `).join("") : "<p>Nenhum modelo cadastrado.</p>"}
-    </div>
-
-  <div class="card" style="grid-column:1/-1;">
-    <input
-      id="buscaProntuario"
-      placeholder="Pesquisar por cliente ou modelo..."
-   value="${buscaOriginalProntuario}"
-      oninput="carregarProntuarios()"
-      style="margin-bottom:15px;"
-    >
-
-    <h3>Fichas de clientes</h3>
-
- ${fichasFiltradas.length ? fichasFiltradas.map(ficha=>`
-        <div class="caixa-linha">
-          <span>
-            <strong>${ficha.clientes?.nome || "Cliente"}</strong><br>
-            <small>${ficha.anamnese_modelos?.nome || "Modelo"}</small><br>
-${badgeStatusAnamnese(ficha.status)}
-          </span>
-
-        <div style="display:flex;gap:8px;">
-  <button onclick="abrirFichaAnamnese(${ficha.id})">
-    Abrir
-  </button>
-
-  <button onclick="alterarStatusFichaAnamnese(${ficha.id})">
-    Status
-  </button>
-
-  <button onclick="excluirFichaAnamnese(${ficha.id})">
-    Excluir
-  </button>
-</div>
-        </div>
-`).join("") : "<p>Nenhuma ficha encontrada.</p>"}
+        <p id="contagemProntuario" class="pr-meta" aria-live="polite"></p>
+        <div id="listaFichasProntuario"></div>
+      </div>
+      <div data-pr-painel="modelos" hidden>
+        <h3>Modelos de anamnese</h3>
+        ${modelos.filter(m=>idSeguro(m.id)).map(m=>`<div class="pr-linha"><strong>${esc(m.nome)}</strong><div class="pr-acoes"><button type="button" class="pr-btn" onclick="abrirModalModeloAnamnese(${idSeguro(m.id)})">Editar</button><button type="button" class="pr-btn" onclick="abrirPerguntasModeloAnamnese(${idSeguro(m.id)})">Perguntas</button></div></div>`).join("") || "<p>Nenhum modelo cadastrado.</p>"}
+      </div>
     </div>
   `;
+  const busca = area.querySelector("#buscaProntuario");
+  const filtro = area.querySelector("#filtroStatusProntuario");
+  filtro.value = estado.status;
+  const render = () => {
+    const termo=normalizar(busca.value);
+    estado.busca=busca.value;
+    estado.status=filtro.value;
+    const lista=fichas.filter(f=>idSeguro(f.id) && (!filtro.value || (f.status || "Em preenchimento")===filtro.value) && (!termo || normalizar(f.clientes?.nome).includes(termo) || normalizar(f.anamnese_modelos?.nome).includes(termo)));
+    area.querySelector("#contagemProntuario").textContent=lista.length===1 ? "1 ficha" : lista.length+" fichas";
+    area.querySelector("#listaFichasProntuario").innerHTML=lista.map(f=>{
+      const id=idSeguro(f.id);
+      return `<div class="pr-linha"><div><strong>${esc(f.clientes?.nome || "Cliente")}</strong><small class="pr-meta">${esc(f.anamnese_modelos?.nome || "Modelo")}</small>${badgeStatusAnamnese(f.status)}</div><div class="pr-acoes"><button type="button" class="pr-btn pr-destaque" onclick="abrirFichaAnamnese(${id})">Abrir ficha</button><details class="pr-menu"><summary>Mais ações</summary><div><button type="button" class="pr-btn" onclick="alterarStatusFichaAnamnese(${id})">Alterar status</button><button type="button" class="pr-btn pr-excluir" onclick="excluirFichaAnamnese(${id})">Excluir ficha</button></div></details></div></div>`;
+    }).join("") || "<p>Nenhuma ficha encontrada.</p>";
+  };
+  const trocar = aba => {
+    estado.aba=aba;
+    area.querySelectorAll("[data-pr-aba]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.prAba===aba)));
+    area.querySelectorAll("[data-pr-painel]").forEach(p=>{p.hidden=p.dataset.prPainel!==aba;});
+  };
+  area.querySelectorAll("[data-pr-aba]").forEach(b=>{b.onclick=()=>trocar(b.dataset.prAba);});
+  busca.addEventListener("input",render);
+  filtro.addEventListener("change",render);
+  trocar(estado.aba);
+  render();
+  const secao = area.closest("section") || area.parentElement;
+  secao?.querySelectorAll('button[onclick="abrirModalAnamneseCliente()"]').forEach(b=>b.classList.add("principal"));
 }
 function abrirModalModeloAnamnese(){
 
