@@ -314,8 +314,20 @@ agendamentos = agendamentos.filter(a => {
                     30
                   );
 
-                  const top =
-                    calcularTopAgenda(horario);
+                  const inicioMin = horarioParaMinutos(horario);
+                  const fimMin = inicioMin + duracao;
+                  const encostaAntes = bloqueiosProf.some(b =>
+                    horarioParaMinutos(String(b.horario_fim).slice(0, 5)) === inicioMin);
+                  const encostaDepois = bloqueiosProf.some(b =>
+                    horarioParaMinutos(String(b.horario_inicio).slice(0, 5)) === fimMin);
+                  const encostaBloqueio = encostaAntes || encostaDepois;
+                  const inicioGrade = horarioParaMinutos(horarios[0] || '00:00');
+                  const pxPorMinuto = alturaBlocoAgenda / 30;
+                  const top = encostaBloqueio
+                    ? Math.max(0, (inicioMin - inicioGrade) * pxPorMinuto)
+                    : calcularTopAgenda(horario);
+                  const alturaExata = Math.max(0,
+                    Math.min(alturaAgenda, (fimMin - inicioGrade) * pxPorMinuto) - top);
 
                   const altura = Math.max(
                     (duracao / 30) *
@@ -344,8 +356,9 @@ agendamentos = agendamentos.filter(a => {
                         status-${normalizarClasse(a.status)}
                       "
                       style="
-                        top:${top + 4}px;
-                        height:${altura}px;
+                        top:${encostaBloqueio ? top : top + 4}px;
+                        height:${encostaBloqueio ? alturaExata : altura}px;
+                        ${encostaBloqueio ? "margin-block:0;box-sizing:border-box;" : ""}
                       "
                       onclick="
                         event.stopPropagation();
