@@ -19373,14 +19373,31 @@ async function abrirFichaAnamnese(fichaId){
   const perguntas = perguntasResp.data || [];
   const respostas = respostasResp.data || [];
 
+  const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   abrirModal(`
-    <h2>${ficha.anamnese_modelos?.nome || "Prontuário"}</h2>
+    <style>
+      .ficha-anamnese-ui{display:grid;gap:18px;color:#2a211c}.ficha-anamnese-ui *{box-sizing:border-box}
+      .ficha-anamnese-ui .fa-cab{padding:20px;border:1px solid #efded4;border-radius:15px;background:#fff6ef}
+      .ficha-anamnese-ui .fa-eyebrow{color:#8a3d20;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+      .ficha-anamnese-ui h2{margin:5px 0 10px;line-height:1.2;overflow-wrap:anywhere}
+      .ficha-anamnese-ui .fa-meta,.ficha-anamnese-ui .fa-botoes{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+      .ficha-anamnese-ui .fa-meta{justify-content:space-between}.ficha-anamnese-ui .fa-meta p,.ficha-anamnese-ui .fa-secao p{margin:0;line-height:1.45}
+      .ficha-anamnese-ui .fa-secao{border:1px solid #eae2dc;border-radius:14px;padding:clamp(12px,3vw,20px);background:white}
+      .ficha-anamnese-ui h3{margin:0 0 12px}.ficha-anamnese-ui label{display:block;margin:12px 0 6px;font-weight:600;line-height:1.4}
+      .ficha-anamnese-ui .fa-pergunta+.fa-pergunta{margin-top:14px;padding-top:6px;border-top:1px solid #f0e8e2}
+      .ficha-anamnese-ui input:not([type=hidden]),.ficha-anamnese-ui select,.ficha-anamnese-ui textarea{display:block;width:100%;padding:10px 12px;border:1px solid #d8ccc4;border-radius:9px;background:#fff;color:#2a211c;font:inherit}
+      .ficha-anamnese-ui textarea{min-height:70px;resize:vertical}.ficha-anamnese-ui canvas{display:block}
+      .ficha-anamnese-ui .fa-botoes{justify-content:flex-end}.ficha-anamnese-ui .fa-secundario{font:inherit;border:1px solid #d8ccc4;border-radius:9px;padding:8px 12px;background:#fff;color:#33281f;cursor:pointer}
+    </style>
+    <div class="ficha-anamnese-ui">
+    <header class="fa-cab"><span class="fa-eyebrow">Prontuário da cliente</span>
+    <h2>${esc(ficha.anamnese_modelos?.nome || "Prontuário")}</h2>
 
-    <p><strong>Cliente:</strong> ${ficha.clientes?.nome || "-"}</p>
-    <p><strong>Status:</strong> ${ficha.status}</p>
+    <div class="fa-meta"><p><strong>Cliente:</strong> ${esc(ficha.clientes?.nome || "—")}</p>${badgeStatusAnamnese(ficha.status)}</div></header>
 
     <input id="fichaAnamneseId" type="hidden" value="${ficha.id}">
 
+    <section class="fa-secao"><h3>Respostas da ficha</h3>
     ${perguntas.map(pergunta=>{
 
       const respostaAtual =
@@ -19388,8 +19405,8 @@ async function abrirFichaAnamnese(fichaId){
 
       if(pergunta.tipo === "sim_nao"){
         return `
-          <label>${pergunta.pergunta}</label>
-          <select class="resposta-anamnese" data-pergunta-id="${pergunta.id}">
+          <label for="respostaFicha-${esc(pergunta.id)}">${esc(pergunta.pergunta)}</label>
+          <select id="respostaFicha-${esc(pergunta.id)}" class="resposta-anamnese" data-pergunta-id="${esc(pergunta.id)}">
             <option value="">Selecione</option>
             <option value="Sim" ${respostaAtual === "Sim" ? "selected" : ""}>Sim</option>
             <option value="Não" ${respostaAtual === "Não" ? "selected" : ""}>Não</option>
@@ -19399,26 +19416,26 @@ async function abrirFichaAnamnese(fichaId){
 
       if(pergunta.tipo === "numero"){
         return `
-          <label>${pergunta.pergunta}</label>
+          <label for="respostaFicha-${esc(pergunta.id)}">${esc(pergunta.pergunta)}</label>
           <input
-            class="resposta-anamnese"
-            data-pergunta-id="${pergunta.id}"
+            id="respostaFicha-${esc(pergunta.id)}" class="resposta-anamnese"
+            data-pergunta-id="${esc(pergunta.id)}"
             type="number"
-            value="${respostaAtual}"
+            value="${esc(respostaAtual)}"
           >
         `;
       }
 
       return `
-        <label>${pergunta.pergunta}</label>
+        <label for="respostaFicha-${esc(pergunta.id)}">${esc(pergunta.pergunta)}</label>
         <textarea
-          class="resposta-anamnese"
-          data-pergunta-id="${pergunta.id}"
-        >${respostaAtual}</textarea>
+          id="respostaFicha-${esc(pergunta.id)}" class="resposta-anamnese"
+          data-pergunta-id="${esc(pergunta.id)}"
+        >${esc(respostaAtual)}</textarea>
       `;
-    }).join("")}
+    }).map(html=>`<div class="fa-pergunta">${html}</div>`).join("") || "<p>Nenhuma pergunta cadastrada nesse modelo.</p>"}</section>
 
-    <div class="card" style="margin-top:20px;">
+    <div class="fa-secao">
       <h3>Assinatura digital</h3>
 
       <p>
@@ -19426,10 +19443,10 @@ async function abrirFichaAnamnese(fichaId){
         dessas informações para avaliação e acompanhamento estético.
       </p>
 
-      <label>CPF da cliente</label>
+      <label for="cpfAssinanteAnamnese">CPF da cliente</label>
       <input
         id="cpfAssinanteAnamnese"
-        value="${ficha.cpf_assinante || ""}"
+        value="${esc(ficha.cpf_assinante || "")}"
         placeholder="CPF da cliente"
       >
 
@@ -19439,8 +19456,8 @@ async function abrirFichaAnamnese(fichaId){
         ficha.assinatura_base64
           ? `
             <img
-              src="${ficha.assinatura_base64}"
-              style="width:100%;max-height:160px;border:1px solid #ddd;border-radius:10px;background:#fff;"
+              src="${esc(ficha.assinatura_base64)}" alt="Assinatura registrada da cliente"
+              style="width:100%;max-height:160px;object-fit:contain;border:1px solid #ddd;border-radius:10px;background:#fff;"
             >
             <p><small>Assinada em: ${ficha.assinado_em ? new Date(ficha.assinado_em).toLocaleString("pt-BR") : "-"}</small></p>
           `
@@ -19453,7 +19470,7 @@ async function abrirFichaAnamnese(fichaId){
             ></canvas>
 
             <div style="display:flex;gap:8px;margin-top:10px;">
-              <button onclick="limparAssinaturaAnamnese()">
+              <button type="button" class="fa-secundario" onclick="limparAssinaturaAnamnese()">
                 Limpar assinatura
               </button>
             </div>
@@ -19461,13 +19478,15 @@ async function abrirFichaAnamnese(fichaId){
       }
     </div>
 
+    <footer class="fa-botoes">
     <button type="button" id="salvarFichaAnamneseBtn" class="principal" onclick="salvarRespostasAnamnese()">
       Salvar ficha
     </button>
 
-    <button onclick="fecharModal()">
+    <button type="button" class="fa-secundario" onclick="fecharModal()">
       Fechar
     </button>
+    </footer></div>
   `);
 
   if(!ficha.assinatura_base64){
