@@ -19456,17 +19456,13 @@ async function abrirFichaAnamnese(fichaId){
               <button onclick="limparAssinaturaAnamnese()">
                 Limpar assinatura
               </button>
-
-              <button class="principal" onclick="salvarAssinaturaAnamnese()">
-                Salvar assinatura
-              </button>
             </div>
           `
       }
     </div>
 
-    <button class="principal" onclick="salvarRespostasAnamnese()">
-      Salvar respostas
+    <button type="button" id="salvarFichaAnamneseBtn" class="principal" onclick="salvarRespostasAnamnese()">
+      Salvar ficha
     </button>
 
     <button onclick="fecharModal()">
@@ -19479,64 +19475,46 @@ async function abrirFichaAnamnese(fichaId){
   }
 }
 async function salvarRespostasAnamnese(){
-
-  const fichaId = document.getElementById("fichaAnamneseId")?.value;
-
-  if(!fichaId){
-    alert("Ficha não encontrada.");
-    return;
-  }
-
-  const campos = Array.from(
-    document.querySelectorAll(".resposta-anamnese")
-  );
-
-  for(const campo of campos){
-
-    const perguntaId = Number(campo.dataset.perguntaId);
-    const resposta = campo.value || "";
-
-    const existenteResp = await supabaseClient
-      .from("anamnese_respostas")
-      .select("id")
-      .eq("anamnese_cliente_id", fichaId)
-      .eq("pergunta_id", perguntaId)
-      .maybeSingle();
-
-    if(existenteResp.data){
-
-      await supabaseClient
-        .from("anamnese_respostas")
-        .update({
-          resposta
-        })
-        .eq("id", existenteResp.data.id);
-
-    }else{
-
-      await supabaseClient
-        .from("anamnese_respostas")
-        .insert([{
-          anamnese_cliente_id: Number(fichaId),
-          pergunta_id: perguntaId,
-          resposta
-        }]);
-
+  const campoFicha = document.getElementById("fichaAnamneseId");
+  const botao = document.getElementById("salvarFichaAnamneseBtn");
+  const fichaId = campoFicha?.value;
+  if(!fichaId || !botao || botao.disabled) return;
+  const canvas = document.getElementById("canvasAssinaturaAnamnese");
+  const cpf = document.getElementById("cpfAssinanteAnamnese")?.value.trim() || "";
+  const respostas = Array.from(document.querySelectorAll(".resposta-anamnese"), campo => ({perguntaId:Number(campo.dataset.perguntaId),resposta:campo.value || ""}));
+  botao.disabled = true;
+  botao.textContent = "Salvando…";
+  try {
+    let assinatura = null;
+    if(canvas){
+      const pixels=canvas.getContext("2d").getImageData(0,0,canvas.width,canvas.height).data;
+      if(pixels.some((valor,pos)=>pos%4===3 && valor>0)) assinatura=canvas.toDataURL("image/png");
     }
-
+    for(const {perguntaId,resposta} of respostas){
+      const existente = await supabaseClient.from("anamnese_respostas").select("id").eq("anamnese_cliente_id",fichaId).eq("pergunta_id",perguntaId).maybeSingle();
+      if(existente.error) throw existente.error;
+      const gravacao = existente.data
+        ? await supabaseClient.from("anamnese_respostas").update({resposta}).eq("id",existente.data.id)
+        : await supabaseClient.from("anamnese_respostas").insert([{anamnese_cliente_id:Number(fichaId),pergunta_id:perguntaId,resposta}]);
+      if(gravacao.error) throw gravacao.error;
+    }
+    if(assinatura){
+      const {error}=await supabaseClient.from("anamneses_clientes").update({
+        cpf_assinante:cpf, assinatura_base64:assinatura, status:"Assinado",
+        usuario_responsavel:usuarioLogado?.nome || usuarioLogado?.usuario || "Sistema",
+        assinado_em:new Date().toISOString()
+      }).eq("id",fichaId);
+      if(error) throw error;
+    }
+    if(campoFicha.isConnected) fecharModal();
+    carregarProntuarios();
+    alert(assinatura ? "Ficha e assinatura salvas." : "Ficha salva.");
+  } catch(erro){
+    alert("Não foi possível concluir o salvamento da ficha. Confira os dados e tente novamente: " + (erro.message || "erro ao salvar"));
+  } finally {
+    botao.disabled = false;
+    botao.textContent = "Salvar ficha";
   }
-
-  await supabaseClient
-    .from("anamneses_clientes")
-    .update({
-      status: "Em preenchimento"
-    })
-    .eq("id", fichaId);
-
-  fecharModal();
-  carregarProntuarios();
-
-  alert("Respostas salvas.");
 }
 async function abrirPerguntasModeloAnamnese(modeloId){
 
@@ -19684,42 +19662,6 @@ function limparAssinaturaAnamnese(){
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 }
-async function salvarAssinaturaAnamnese(){
-
-  const fichaId = document.getElementById("fichaAnamneseId")?.value;
-  const cpf = document.getElementById("cpfAssinanteAnamnese")?.value?.trim() || "";
-  const canvas = document.getElementById("canvasAssinaturaAnamnese");
-
-  if(!fichaId || !canvas){
-    alert("Ficha ou assinatura não encontrada.");
-    return;
-  }
-
-  const assinaturaBase64 = canvas.toDataURL("image/png");
-
-  const { error } = await supabaseClient
-    .from("anamneses_clientes")
-    .update({
-      cpf_assinante: cpf,
-      assinatura_base64: assinaturaBase64,
-      usuario_responsavel: usuarioLogado?.nome || usuarioLogado?.usuario || "Sistema",
-      assinado_em: new Date().toISOString(),
-      status: "Assinado"
-    })
-    .eq("id", fichaId);
-
-  if(error){
-    alert("Erro ao salvar assinatura: " + error.message);
-    return;
-  }
-
-  fecharModal();
-  carregarProntuarios();
-
-  alert("Assinatura salva com sucesso.");
-}
-
-
 async function editarUsuarioSistema(usuarioId){
 
   if(!pode("gestores_editar_usuario")){
