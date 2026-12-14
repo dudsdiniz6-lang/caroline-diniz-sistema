@@ -314,26 +314,12 @@ agendamentos = agendamentos.filter(a => {
                     30
                   );
 
-                  const inicioMin = horarioParaMinutos(horario);
-                  const fimMin = inicioMin + duracao;
-                  const encostaAntes = bloqueiosProf.some(b =>
-                    horarioParaMinutos(String(b.horario_fim).slice(0, 5)) === inicioMin);
-                  const encostaDepois = bloqueiosProf.some(b =>
-                    horarioParaMinutos(String(b.horario_inicio).slice(0, 5)) === fimMin);
-                  const encostaBloqueio = encostaAntes || encostaDepois;
                   const inicioGrade = horarioParaMinutos(horarios[0] || '00:00');
                   const pxPorMinuto = alturaBlocoAgenda / 30;
-                  const top = encostaBloqueio
-                    ? Math.max(0, (inicioMin - inicioGrade) * pxPorMinuto)
-                    : calcularTopAgenda(horario);
-                  const alturaExata = Math.max(0,
-                    Math.min(alturaAgenda, (fimMin - inicioGrade) * pxPorMinuto) - top);
-
-                  const altura = Math.max(
-                    (duracao / 30) *
-                      alturaBlocoAgenda - 6,
-                    58
-                  );
+                  const inicioMin = horarioParaMinutos(horario);
+                  const top = Math.max(0, (inicioMin - inicioGrade) * pxPorMinuto);
+                  const bottom = Math.min(alturaAgenda, (inicioMin + duracao - inicioGrade) * pxPorMinuto);
+                  if (!(bottom > top)) return '';
 
                   const fim =
                     somarMinutosHorario(
@@ -356,9 +342,10 @@ agendamentos = agendamentos.filter(a => {
                         status-${normalizarClasse(a.status)}
                       "
                       style="
-                        top:${encostaBloqueio ? top : top + 4}px;
-                        height:${encostaBloqueio ? alturaExata : altura}px;
-                        ${encostaBloqueio ? "margin-block:0;box-sizing:border-box;" : ""}
+                        top:${top}px;
+                        height:${bottom - top}px;
+                        margin-block:0;
+                        box-sizing:border-box;
                       "
                       onclick="
                         event.stopPropagation();
