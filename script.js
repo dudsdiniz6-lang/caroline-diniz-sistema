@@ -19225,40 +19225,11 @@ async function abrirModalAnamneseCliente(){
       Selecione a cliente e o modelo de prontuário.
     </p>
 
-    <label>Pesquisar cliente</label>
-
-    <input
-      id="buscaClienteAnamnese"
-      type="text"
-      placeholder="Digite o nome da cliente"
-      oninput="filtrarClientesAnamnese()"
-    >
-
-    <label>Cliente</label>
-
-    <select id="anamneseCliente">
-
-      <option value="">
-        Selecione a cliente
-      </option>
-
-      ${clientes.map(cliente => `
-        <option
-          value="${cliente.id}"
-          data-nome="${String(
-            cliente.nome || ""
-          ).toLowerCase()}"
-        >
-          ${cliente.nome}
-          ${
-            cliente.telefone
-              ? ` - ${cliente.telefone}`
-              : ""
-          }
-        </option>
-      `).join("")}
-
-    </select>
+    <label for="buscaClienteAnamnese">Cliente</label>
+    <input id="buscaClienteAnamnese" type="search" placeholder="Busque por nome ou telefone" autocomplete="off" aria-controls="sugestoesClienteAnamnese" aria-describedby="ajudaClienteAnamnese">
+    <small id="ajudaClienteAnamnese">Digite e selecione a cliente na lista.</small>
+    <input id="anamneseCliente" type="hidden" value="">
+    <div id="sugestoesClienteAnamnese" hidden style="max-height:180px;overflow:auto;border:1px solid #ddd;border-radius:8px;margin:6px 0 12px"></div>
 
     <label>Modelo de prontuário</label>
 
@@ -19287,46 +19258,49 @@ async function abrirModalAnamneseCliente(){
       Cancelar
     </button>
   `);
-
-}
-function filtrarClientesAnamnese(){
-
-  const busca =
-    document
-      .getElementById(
-        "buscaClienteAnamnese"
-      )
-      ?.value
-      ?.toLowerCase()
-      ?.trim() || "";
-
-  const select =
-    document.getElementById(
-      "anamneseCliente"
-    );
-
-  if(!select) return;
-
-  Array
-    .from(select.options)
-    .forEach((option, indice) => {
-
-      if(indice === 0){
-        option.hidden = false;
-        return;
-      }
-
-      const nome =
-        option.dataset.nome || "";
-
-      option.hidden =
-        busca &&
-        !nome.includes(busca);
-
+  const busca = document.getElementById("buscaClienteAnamnese");
+  const id = document.getElementById("anamneseCliente");
+  const lista = document.getElementById("sugestoesClienteAnamnese");
+  const ajuda = document.getElementById("ajudaClienteAnamnese");
+  const normalizar = v => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+  const digitos = v => String(v ?? "").replace(/\D/g, "");
+  const rotulo = c => c.nome + (c.telefone ? " — " + c.telefone : "");
+  const escolher = cliente => {
+    id.value = String(cliente.id);
+    busca.value = rotulo(cliente);
+    ajuda.textContent = "Cliente selecionada. Para trocar, edite o campo.";
+    lista.hidden = true;
+    document.getElementById("anamneseModelo")?.focus();
+  };
+  const mostrar = () => {
+    if(id.value) return;
+    const termo = normalizar(busca.value);
+    const telefone = /^[0-9()+.\s-]+$/.test(termo) && digitos(termo);
+    const resultados = termo ? clientes.filter(c => normalizar(c.nome).includes(termo) || (telefone && digitos(c.telefone).includes(telefone))).slice(0,20) : [];
+    lista.replaceChildren();
+    lista.hidden = !termo;
+    ajuda.textContent = termo && !resultados.length ? "Nenhuma cliente encontrada." : "Digite e selecione a cliente na lista.";
+    if(!resultados.length) lista.hidden = true;
+    resultados.forEach(cliente => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = rotulo(cliente);
+      btn.style.cssText = "display:block;width:100%;padding:9px 12px;text-align:left;background:#fff;border:0;border-bottom:1px solid #eee;color:#25201d;cursor:pointer";
+      btn.onclick = () => escolher(cliente);
+      lista.append(btn);
     });
-
-  select.value = "";
-
+  };
+  busca.addEventListener("input", () => { id.value = ""; mostrar(); });
+  busca.addEventListener("focus", mostrar);
+  busca.addEventListener("keydown", e => {
+    if(e.key === "Escape" && !lista.hidden){ e.stopPropagation(); lista.hidden=true; }
+    if(e.key === "ArrowDown" && !lista.hidden){ e.preventDefault(); lista.querySelector("button")?.focus(); }
+    if(e.key === "Enter" && !lista.hidden && lista.children.length===1){ e.preventDefault(); lista.firstElementChild.click(); }
+  });
+  lista.addEventListener("keydown", e => {
+    const alvo = e.key === "ArrowDown" ? e.target.nextElementSibling : e.key === "ArrowUp" ? (e.target.previousElementSibling || busca) : e.key === "Escape" ? busca : null;
+    if(alvo){ e.preventDefault(); e.stopPropagation(); alvo.focus(); if(e.key === "Escape") lista.hidden = true; }
+  });
 }
 async function salvarAnamneseCliente(){
 
