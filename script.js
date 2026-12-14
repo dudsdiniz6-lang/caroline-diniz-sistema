@@ -19037,6 +19037,9 @@ async function carregarPerguntasAnamnese(){
     </div>
   `).join("");
 }
+function opcoesMarcaveisAnamnese(valor){
+  return Array.isArray(valor) ? valor.filter(v=>typeof v==="string" && v.trim()) : [];
+}
 async function abrirModalPerguntaAnamnese(id = null){
 
   let perguntaAtual = null;
@@ -19051,6 +19054,7 @@ async function abrirModalPerguntaAnamnese(id = null){
     perguntaAtual = resp.data;
   }
 
+  const esc = v => String(v ?? "").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   abrirModal(`
     <h2>${id ? "Editar pergunta" : "Nova pergunta"}</h2>
 
@@ -19059,7 +19063,7 @@ async function abrirModalPerguntaAnamnese(id = null){
     <label>Pergunta</label>
     <input
       id="perguntaAnamneseTexto"
-      value="${perguntaAtual?.pergunta || ""}"
+      value="${esc(perguntaAtual?.pergunta || "")}"
     >
 
     <label>Tipo</label>
@@ -19067,8 +19071,13 @@ async function abrirModalPerguntaAnamnese(id = null){
       <option value="texto" ${perguntaAtual?.tipo === "texto" ? "selected" : ""}>Texto</option>
       <option value="sim_nao" ${perguntaAtual?.tipo === "sim_nao" ? "selected" : ""}>Sim / Não</option>
       <option value="numero" ${perguntaAtual?.tipo === "numero" ? "selected" : ""}>Número</option>
-      <option value="multipla_escolha" ${perguntaAtual?.tipo === "multipla_escolha" ? "selected" : ""}>Múltipla escolha</option>
+      <option value="multipla_escolha" ${perguntaAtual?.tipo === "multipla_escolha" ? "selected" : ""}>Caixas de seleção</option>
     </select>
+    <div id="camposOpcoesAnamnese" hidden>
+      <label for="perguntaAnamneseOpcoes">Opções (uma por linha)</label>
+      <textarea id="perguntaAnamneseOpcoes" rows="4" placeholder="Duplas&#10;Porosas&#10;Normais">${esc(opcoesMarcaveisAnamnese(perguntaAtual?.opcoes).join("\n"))}</textarea>
+      <small>É possível marcar mais de uma opção.</small>
+    </div>
 
     <button class="principal" onclick="salvarPerguntaAnamnese()">
       Salvar
@@ -19078,6 +19087,11 @@ async function abrirModalPerguntaAnamnese(id = null){
       Cancelar
     </button>
   `);
+  const tipoCampo = document.getElementById("perguntaAnamneseTipo");
+  const opcoesCampo = document.getElementById("camposOpcoesAnamnese");
+  const atualizar = () => { opcoesCampo.hidden = tipoCampo.value !== "multipla_escolha"; };
+  tipoCampo.addEventListener("change", atualizar);
+  atualizar();
 }
 async function salvarPerguntaAnamnese(){
 
@@ -19095,11 +19109,13 @@ async function salvarPerguntaAnamnese(){
     return;
   }
 
+  const opcoes = tipo === "multipla_escolha" ? [...new Set(document.getElementById("perguntaAnamneseOpcoes").value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean))] : null;
+  if(opcoes && opcoes.length<2){alert("Digite pelo menos duas opções diferentes, uma por linha.");return;}
   const dados = {
     modelo_id: modeloAnamneseAtual,
     pergunta,
     tipo,
-    opcoes: null,
+    opcoes,
     obrigatoria: false,
     ordem: 0,
     ativo: true
@@ -19403,6 +19419,22 @@ async function abrirFichaAnamnese(fichaId){
       const respostaAtual =
         respostas.find(r => String(r.pergunta_id) === String(pergunta.id))?.resposta || "";
 
+      const opcoes = opcoesMarcaveisAnamnese(pergunta.opcoes);
+      if(pergunta.tipo === "multipla_escolha" && opcoes.length){
+        let marcadas = [];
+        let respostaAnterior = "";
+        try { const dados = JSON.parse(respostaAtual); if(Array.isArray(dados)) marcadas=dados.filter(v=>typeof v==="string"); else respostaAnterior=respostaAtual; }
+        catch { respostaAnterior=respostaAtual; }
+        const antigas = marcadas.filter(v=>!opcoes.includes(v));
+        if(antigas.length) respostaAnterior=antigas.join(", ");
+        return `<fieldset style="border:0;margin:0;padding:0;min-width:0" onchange="atualizarMarcacoesAnamnese(this)">
+          <legend style="font-weight:600;padding:0;margin:12px 0 6px">${esc(pergunta.pergunta)}</legend>
+          <input type="hidden" class="resposta-anamnese" data-pergunta-id="${esc(pergunta.id)}" value="${esc(respostaAtual)}">
+          ${opcoes.map(opcao=>`<label style="display:flex;align-items:center;gap:8px;margin:6px 0;font-weight:400"><input type="checkbox" value="${esc(opcao)}" ${marcadas.includes(opcao) ? "checked" : ""} style="width:auto;margin:0;accent-color:#a83e16">${esc(opcao)}</label>`).join("")}
+          ${respostaAnterior ? `<small>Resposta anterior: ${esc(respostaAnterior)}</small>` : ""}
+        </fieldset>`;
+      }
+
       if(pergunta.tipo === "sim_nao"){
         return `
           <label for="respostaFicha-${esc(pergunta.id)}">${esc(pergunta.pergunta)}</label>
@@ -19492,6 +19524,10 @@ async function abrirFichaAnamnese(fichaId){
   if(!ficha.assinatura_base64){
     iniciarCanvasAssinaturaAnamnese();
   }
+}
+function atualizarMarcacoesAnamnese(grupo){
+  const resposta=grupo.querySelector(".resposta-anamnese");
+  resposta.value=JSON.stringify(Array.from(grupo.querySelectorAll('input[type="checkbox"]:checked'),c=>c.value));
 }
 async function salvarRespostasAnamnese(){
   const campoFicha = document.getElementById("fichaAnamneseId");
