@@ -12368,7 +12368,7 @@ async function abrirVendaProdutoAgenda(
 
   const { data: produtos, error } = await supabaseClient
     .from("produtos")
-    .select("*")
+    .select("id,nome,estoque_atual,preco_venda,comissao_venda_percentual")
     .eq("ativo", true)
     .eq("unidade_id", unidadeAtualId)
     .order("nome");
