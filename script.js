@@ -11084,6 +11084,12 @@ async function abrirCadastroProdutoAgenda(
   abrirModal(`
     <h2>Cadastrar produto</h2>
 
+    <label for="cadastroProdutoUsoInterno" style="display:block;margin-top:12px">Finalidade</label>
+    <select id="cadastroProdutoUsoInterno">
+      <option value="false">Para venda</option>
+      <option value="true" >Uso interno</option>
+    </select>
+
     <label>Nome do produto *</label>
     <input
       id="cadastroProdutoNome"
@@ -11295,6 +11301,7 @@ async function salvarCadastroProdutoAgenda(){
   }
 
 
+  const usoInterno = document.getElementById("cadastroProdutoUsoInterno")?.value === "true";
   if(precoVenda <= 0){
     alert("Informe um preço de venda válido.");
     return;
@@ -11328,7 +11335,7 @@ async function salvarCadastroProdutoAgenda(){
 
     const { error } =
       await supabaseClient.rpc(
-        "cadastrar_produto_com_estoque",
+        "cadastrar_produto_com_finalidade",
         {
           p_unidade_id:
             Number(unidadeAtualId),
@@ -11351,6 +11358,7 @@ async function salvarCadastroProdutoAgenda(){
           p_preco_venda:
             precoVenda,
 
+          p_uso_interno: usoInterno,
           p_estoque_inicial:
             estoqueInicial,
 
@@ -11440,6 +11448,12 @@ async function abrirEditarProduto(produtoId){
       type="hidden"
       value="${produto.id}"
     >
+
+    <label for="editarProdutoUsoInterno" style="display:block;margin-top:12px">Finalidade</label>
+    <select id="editarProdutoUsoInterno">
+      <option value="false">Para venda</option>
+      <option value="true" ${produto.uso_interno ? "selected" : ""}>Uso interno</option>
+    </select>
 
     <label>Nome do produto *</label>
     <input
@@ -11680,6 +11694,7 @@ async function salvarEdicaoProduto(){
   }
 
 
+  const usoInterno = document.getElementById("editarProdutoUsoInterno")?.value === "true";
   if(precoCusto < 0 || precoVenda <= 0){
 
     alert("Confira os preços informados.");
@@ -11724,6 +11739,7 @@ async function salvarEdicaoProduto(){
         codigo,
         preco_custo: precoCusto,
         preco_venda: precoVenda,
+        uso_interno: usoInterno,
         estoque_minimo: estoqueMinimo,
         ...(pode("produtos_comissao")
   ? {
@@ -22357,6 +22373,16 @@ async function carregarProdutosEstoque(
   `;
 
 
+  if(!document.getElementById("filtroFinalidadeProduto")){
+    const filtro = document.createElement("select");
+    filtro.id = "filtroFinalidadeProduto";
+    filtro.setAttribute("aria-label", "Filtrar produtos por finalidade");
+    filtro.innerHTML = `<option value="">Todas as finalidades</option><option value="true">Uso interno</option><option value="false">Para venda</option>`;
+    filtro.style.cssText = "width:100%;max-width:280px;margin:0 0 12px";
+    filtro.onchange = () => carregarProdutosEstoque(window.produtosEstoqueAbaAtual || "ativos");
+    area.before(filtro);
+  }
+
   let consultaProdutos =
   supabaseClient
     .from("produtos")
@@ -22371,6 +22397,7 @@ async function carregarProdutosEstoque(
       estoque_atual,
       estoque_minimo,
       comissao_venda_percentual,
+      uso_interno,
       ativo
     `)
     .eq(
@@ -22404,6 +22431,8 @@ const {
 
 const produtosFiltrados =
   (produtos || []).filter(produto => {
+    const finalidade = document.getElementById("filtroFinalidadeProduto")?.value;
+    if(finalidade && String(Boolean(produto.uso_interno)) !== finalidade) return false;
 
     if(!buscaProdutos){
       return true;
@@ -22445,7 +22474,7 @@ if(produtosFiltrados.length === 0){
 
   area.innerHTML = `
     <div class="card">
-      <p>Nenhum produto cadastrado nesta unidade.</p>
+      <p>Nenhum produto encontrado com os filtros atuais.</p>
 
       ${pode("produtos_criar") ? `
         <button
@@ -22499,6 +22528,7 @@ if(produtosFiltrados.length === 0){
             <h3 style="margin:0;">
               ${financeiroEscaparHTML(produto.nome)}
             </h3>
+            <p><strong>${produto.uso_interno ? "Uso interno" : "Para venda"}</strong></p>
 
             <small>
               ${financeiroEscaparHTML(
