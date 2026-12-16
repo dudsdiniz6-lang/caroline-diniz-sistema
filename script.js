@@ -11140,6 +11140,7 @@ async function abrirCadastroProdutoAgenda(
         margin-top:12px;
       "
     >
+      ${podeVerCustoProduto() ? `
       <div>
         <label>Preço de custo</label>
         <input
@@ -11150,6 +11151,7 @@ async function abrirCadastroProdutoAgenda(
           value="0"
         >
       </div>
+      ` : ""}
 
       <div>
         <label>Preço de venda *</label>
@@ -11413,6 +11415,10 @@ async function salvarCadastroProdutoAgenda(){
   }
 
 }
+function podeVerCustoProduto(){
+  return ["duda", "eduarda"].includes(String(usuarioLogado?.usuario || "").trim().toLowerCase());
+}
+
 async function abrirEditarProduto(produtoId){
   if(!pode("produtos_editar")){
   alert("Você não tem permissão para editar produtos.");
@@ -11422,7 +11428,7 @@ async function abrirEditarProduto(produtoId){
   const { data: produto, error } =
     await supabaseClient
       .from("produtos")
-      .select("*")
+      .select(`id,nome,categoria,marca,codigo,preco_venda,estoque_minimo,estoque_atual,comissao_venda_percentual,uso_interno${podeVerCustoProduto() ? ",preco_custo" : ""}`)
       .eq("id", produtoId)
       .eq("unidade_id", unidadeAtualId)
       .single();
@@ -11515,6 +11521,7 @@ async function abrirEditarProduto(produtoId){
         margin-top:12px;
       "
     >
+      ${podeVerCustoProduto() ? `
       <div>
         <label>Preço de custo</label>
 
@@ -11526,6 +11533,7 @@ async function abrirEditarProduto(produtoId){
           value="${Number(produto.preco_custo || 0)}"
         >
       </div>
+      ` : ""}
 
       <div>
         <label>Preço de venda *</label>
@@ -11737,7 +11745,7 @@ async function salvarEdicaoProduto(){
         categoria,
         marca,
         codigo,
-        preco_custo: precoCusto,
+        ...(podeVerCustoProduto() ? { preco_custo: precoCusto } : {}),
         preco_venda: precoVenda,
         uso_interno: usoInterno,
         estoque_minimo: estoqueMinimo,
@@ -22392,7 +22400,7 @@ async function carregarProdutosEstoque(
       categoria,
       marca,
       codigo,
-      preco_custo,
+      ${podeVerCustoProduto() ? "preco_custo," : ""}
       preco_venda,
       estoque_atual,
       estoque_minimo,
@@ -22566,12 +22574,14 @@ if(produtosFiltrados.length === 0){
             margin-top:15px;
           "
         >
+          ${podeVerCustoProduto() ? `
           <div>
             <small>Preço de custo</small><br>
             <strong>
               ${dinheiro(produto.preco_custo || 0)}
             </strong>
           </div>
+          ` : ""}
 
           <div>
             <small>Preço de venda</small><br>
