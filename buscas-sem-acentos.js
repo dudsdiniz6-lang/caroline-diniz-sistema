@@ -676,6 +676,8 @@ window.carregarServicos = async function(mantereFoco = false){
     document.getElementById("filtroCategoriaServico")
       ?.value || "";
 
+  const listarAtivos = document.getElementById("filtroStatusServico")?.value !== "inativos";
+
   const campoBusca =
     document.getElementById("buscaServico");
 
@@ -693,7 +695,7 @@ window.carregarServicos = async function(mantereFoco = false){
       *,
       categorias_servicos(nome)
     `)
-    .eq("ativo", true)
+    .eq("ativo", listarAtivos)
     .order("nome");
 
   if(categoriaFiltro){
@@ -778,6 +780,11 @@ window.carregarServicos = async function(mantereFoco = false){
 
       </select>
 
+      <select id="filtroStatusServico" aria-label="Status dos serviços" onchange="carregarServicos()">
+        <option value="ativos" ${listarAtivos ? "selected" : ""}>Serviços ativos</option>
+        <option value="inativos" ${listarAtivos ? "" : "selected"}>Serviços desativados</option>
+      </select>
+
     </div>
 
     <div class="servicos-grid">
@@ -821,6 +828,12 @@ window.carregarServicos = async function(mantereFoco = false){
                 </em>
 
               </div>
+
+              ${pode("servicos_editar") ? `
+                <button type="button" onclick="event.stopPropagation(); alterarStatusServico(${Number(servico.id)}, ${!listarAtivos}, this)">
+                  ${listarAtivos ? "Desativar" : "Reativar"}
+                </button>
+              ` : ""}
 
             </div>
 
