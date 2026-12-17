@@ -2360,6 +2360,8 @@ async function carregarServicos(mantereFoco = false){
     document.getElementById("filtroCategoriaServico")
       ?.value || "";
 
+  const listarAtivos = document.getElementById("filtroStatusServico")?.value !== "inativos";
+
   const campoBusca =
     document.getElementById("buscaServico");
 
@@ -2380,7 +2382,7 @@ async function carregarServicos(mantereFoco = false){
       *,
       categorias_servicos(nome)
     `)
-    .eq("ativo", true)
+    .eq("ativo", listarAtivos)
     .order("nome");
 
   if(categoriaFiltro){
@@ -2471,6 +2473,11 @@ async function carregarServicos(mantereFoco = false){
 
       </select>
 
+      <select id="filtroStatusServico" aria-label="Status dos serviços" onchange="carregarServicos()">
+        <option value="ativos" ${listarAtivos ? "selected" : ""}>Serviços ativos</option>
+        <option value="inativos" ${listarAtivos ? "" : "selected"}>Serviços desativados</option>
+      </select>
+
     </div>
 
     <div class="servicos-grid">
@@ -2515,6 +2522,12 @@ async function carregarServicos(mantereFoco = false){
 
               </div>
 
+              ${pode("servicos_editar") ? `
+                <button type="button" onclick="event.stopPropagation(); alterarStatusServico(${Number(servico.id)}, ${!listarAtivos}, this)">
+                  ${listarAtivos ? "Desativar" : "Reativar"}
+                </button>
+              ` : ""}
+
             </div>
 
           `).join("")
@@ -2554,6 +2567,23 @@ async function carregarServicos(mantereFoco = false){
 
   }
 
+}
+async function alterarStatusServico(id, ativo, botao){
+  if(!pode("servicos_visualizar") || !pode("servicos_editar") || !Number.isSafeInteger(id) || id <= 0) return;
+  if(!confirm(ativo ? "Reativar este serviço?" : "Desativar este serviço? O histórico será mantido.")) return;
+  botao.disabled = true;
+  try {
+    const { error } = await supabaseClient.from("servicos").update({ ativo })
+      .eq("id", id).eq("ativo", !ativo).select("id").single();
+    if(error) throw error;
+    limparCache("servicos");
+    await carregarServicos();
+  } catch(erro){
+    console.error(erro);
+    alert("Não foi possível alterar o status do serviço. Atualize a lista e tente novamente.");
+  } finally {
+    botao.disabled = false;
+  }
 }
 async function abrirModalServico(id = null){
 
@@ -3063,7 +3093,7 @@ retorno_aviso_dias:
     ? retornoAvisoDias
     : 5,
 
-ativo: true
+...(id ? {} : { ativo: true })
   };
 if(
   retornoAtivo &&
