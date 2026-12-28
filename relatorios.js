@@ -1972,16 +1972,37 @@ if(
       if((Date.parse(ate)-Date.parse(de))/86400000>366){aviso.textContent='Escolha um período de até um ano.';return;}
       aviso.textContent='Calculando…';
       try{
-        const {data,error}=await authClient().rpc('previsao_comissoes_dona',{p_inicio:de,p_fim:ate});
-        if(error)throw error;
-        if(v!==versao||!bloco.isConnected||!loginDonaContas())return;
-        if(!data?.length){aviso.textContent='Nenhuma comissão de atendimento encontrada neste período.';return;}
-        aviso.textContent='Agenda: atendimentos de hoje em diante, agendados ou confirmados e ainda não faturados. Os valores podem mudar.';
-        const valor=(x,n)=>showMoney(x)+' · '+n+' atendimento(s)';
-        const linhas=data.map(r=>[r.nome,valor(r.gerada,r.qtd_gerada),valor(r.prevista,r.qtd_prevista)+(r.sem_valor?' · '+r.sem_valor+' sem valor-base':''),showMoney(Number(r.gerada)+Number(r.prevista))]);
-        const g=data.reduce((s,r)=>s+Math.round(Number(r.gerada)*100),0),p=data.reduce((s,r)=>s+Math.round(Number(r.prevista)*100),0);
-        linhas.push(['Total',showMoney(g/100),showMoney(p/100),showMoney((g+p)/100)]);
-        resultado.append(tabelaContas(['Profissional','Geradas e não pagas','Previstas pela agenda','Total estimado'],linhas));
+        const [previsao, panorama]=await Promise.all([
+          authClient().rpc('previsao_comissoes_dona',{p_inicio:de,p_fim:ate}),
+          supabaseClient.rpc('panorama_geral_relatorios',{p_unidade_id:Number(unidadeAtualId),p_data_inicial:de,p_data_final:ate,p_categoria_id:null,p_profissional_id:null})
+        ]);
+        if(previsao.error||panorama.error)throw previsao.error||panorama.error;
+        if(v!==versao||!bloco.isConnected||!loginDonaContas()||inicio.value!==de||fim.value!==ate)return;
+        const centavos=x=>Math.round(Number(x||0)*100);
+        const moeda=x=>showMoney(x/100);
+        const mapa=new Map();
+        for(const r of panorama.data?.profissionais||[]){
+          const id=String(r.profissional_id);
+          if(!r.profissional_id)continue;
+          const anterior=mapa.get(id)?.faturada||0;
+          mapa.set(id,{nome:r.profissional_nome,faturada:anterior+centavos(r.valor_comissao)});
+        }
+        for(const r of previsao.data||[]){
+          const id=String(r.profissional_id);
+          mapa.set(id,{...mapa.get(id),...r});
+        }
+        const dados=[...mapa.values()].sort((a,b)=>String(a.nome||'').localeCompare(String(b.nome||''),'pt-BR'));
+        if(!dados.length){aviso.textContent='Nenhuma comissão de atendimento encontrada neste período.';return;}
+        aviso.textContent='Total projetado: comissão dos atendimentos faturados no período (pagos ou não) + previsão da agenda. A previsão inclui somente horários de hoje em diante ainda não faturados.';
+        const totais={f:0,g:0,p:0};
+        const linhas=dados.map(r=>{
+          const f=r.faturada||0,g=centavos(r.gerada),p=centavos(r.prevista);
+          totais.f+=f;totais.g+=g;totais.p+=p;
+          return [r.nome,moeda(f),moeda(g)+' · '+(r.qtd_gerada||0)+' atendimento(s)',moeda(p)+' · '+(r.qtd_prevista||0)+' atendimento(s)'+(r.sem_valor?' · '+r.sem_valor+' sem valor-base':''),moeda(g+p),moeda(f+p)];
+        });
+        const {f,g,p}=totais;
+        linhas.push(['Total',moeda(f),moeda(g),moeda(p),moeda(g+p),moeda(f+p)]);
+        resultado.append(tabelaContas(['Profissional','Comissão dos faturados','Geradas e não pagas','Previstas pela agenda','Em aberto + previsto','Total projetado do período'],linhas));
       }catch{if(v===versao&&bloco.isConnected)aviso.textContent='Não foi possível calcular a previsão.';}
     };
     form.onsubmit=e=>{e.preventDefault();buscar();};
