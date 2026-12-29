@@ -7591,7 +7591,7 @@ resposta = {
             ({error:erro}=await supabaseClient.from("agendamentos").insert(ocorrencia));
           }catch(e){erro=e;}
           if(!erro){datasSalvasRecorrencia.push(ocorrencia.data);continue;}
-          if(erro.code==="23P01"){
+          if(erroDeHorarioOcupadoAgenda(erro)){
             conflitosRecorrencia.push(formatarDataComanda(ocorrencia.data)+" às "+ocorrencia.horario);
             continue;
           }
@@ -25552,6 +25552,10 @@ function alternarPacoteServicoSequencia(checkbox){
 
   atualizarResumoServicosSequencia();
 }
+function erroDeHorarioOcupadoAgenda(erro){
+  return erro?.code === "23P01" || (erro?.code === "P0001" && /^A sala .* j[aá] est[aá] ocupada nesse per[ií]odo\./i.test(erro.message || ""));
+}
+
 async function salvarAgendamentosEmSequencia(){
 
   if(window.salvandoSequenciaAgendamento) return;
@@ -25776,50 +25780,39 @@ async function salvarAgendamentosEmSequencia(){
       elemento.disabled = true;
     });
 
-    if(
-      politica(
-        "agenda.bloquear_conflito_profissional",
-        true
-      )
-    ){
-
-      for(const registro of registros){
-
-        if(registro.status === "Cancelado") continue;
-
-        const conflito =
-          await existeConflitoAgendamento(registro);
-
-        if(conflito){
-          throw new Error(
-            "Horário indisponível para a profissional em " +
-            formatarDataComanda(registro.data) +
-            " às " + registro.horario +
-            ". Nenhum atendimento foi criado."
-          );
-        }
-      }
+    const confirmados = [];
+    const pulados = [];
+    let interrompido = null;
+    const porDia = new Map();
+    for(const registro of registros){
+      if(!porDia.has(registro.data)) porDia.set(registro.data, []);
+      porDia.get(registro.data).push(registro);
     }
-
-    // Todos os serviços são enviados juntos.
-    // Se o bloqueio de sala rejeitar um, o lote é revertido.
-    const { error } = await supabaseClient
-      .from("agendamentos")
-      .insert(registros);
-
-    if(error) throw error;
-
-    gravado = true;
-
-    dataAgenda = new Date(
-      dataInicial + "T00:00:00"
-    );
-
+    for(const [dia, lote] of porDia){
+      let erro;
+      try{
+        // Cada dia é um lote atômico: nenhum serviço daquele dia fica pela metade.
+        ({error:erro} = await supabaseClient.from("agendamentos").insert(lote));
+      }catch(e){erro=e;}
+      if(!erro){confirmados.push(...lote);gravado=true;continue;}
+      const horario = lote.map(r=>String(r.horario).slice(0,5)).join(", ");
+      const ocorrencia = formatarDataComanda(dia)+" — "+horario;
+      if(repetir && erroDeHorarioOcupadoAgenda(erro)){
+        pulados.push(ocorrencia);
+        continue;
+      }
+      interrompido = ocorrencia+": "+(erro.message||"Falha na gravação.");
+      break;
+    }
+    const mensagem = [
+      confirmados.length+" agendamento(s) confirmado(s) pelo sistema.",
+      ...pulados.map(item=>"Dia pulado — horário ocupado: "+item),
+      interrompido ? "Gravação interrompida em "+interrompido+" Confira a data na agenda antes de tentar novamente." : ""
+    ].filter(Boolean).join("\n");
+    if(!gravado){alert(mensagem);return;}
+    dataAgenda = new Date(confirmados[0].data + "T00:00:00");
     fecharModal();
-
-    alert(
-      `${registros.length} agendamento(s) salvo(s) em sequência.`
-    );
+    alert(mensagem);
 
     try{
 
@@ -25833,8 +25826,9 @@ async function salvarAgendamentosEmSequencia(){
         {
           cliente_id: clienteId,
           profissional_id: profissionalId,
-          quantidade: registros.length,
-          agendamentos: registros,
+          quantidade: confirmados.length,
+          agendamentos: confirmados,
+          datas_puladas: pulados,
           recorrente: repetir,
           repetir_ate: repetir ? repetirAte : null
         }
