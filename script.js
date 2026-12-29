@@ -7303,7 +7303,7 @@ async function salvarAgendamento(){
     alert("Selecione um serviço.");
     return;
   }
-  if(politica("agenda.bloquear_conflito_profissional", true)){
+  if((id || !repetir) && politica("agenda.bloquear_conflito_profissional", true)){
 
   const temConflito = await existeConflitoAgendamento(dados, id || null);
 
@@ -7314,6 +7314,9 @@ async function salvarAgendamento(){
 
 }
   let resposta;
+  const datasSalvasRecorrencia = [];
+  const conflitosRecorrencia = [];
+  let erroRecorrencia = null;
 
   if(id){
 
@@ -7538,7 +7541,7 @@ resposta = {
 
     if(repetir){
 
-      if(!intervaloDias || intervaloDias <= 0){
+      if(!Number.isInteger(intervaloDias) || intervaloDias <= 0){
         alert("Informe um intervalo válido.");
         return;
       }
@@ -7546,7 +7549,7 @@ resposta = {
       const inicio = new Date(dados.data + "T00:00:00");
       const fim = new Date(repetirAte + "T00:00:00");
 
-      if(fim <= inicio){
+      if(!Number.isFinite(inicio.getTime()) || !Number.isFinite(fim.getTime()) || fim <= inicio){
         alert("A data final da repetição precisa ser depois da data inicial.");
         return;
       }
@@ -7556,21 +7559,6 @@ resposta = {
       let dataAtual = new Date(inicio);
 
       while(dataAtual <= fim){
-const dadosRepeticao = {
-  ...dados,
-  data: formatarDataISO(dataAtual)
-};
-
-if(politica("agenda.bloquear_conflito_profissional", true)){
-
-  const conflitoRepeticao = await existeConflitoAgendamento(dadosRepeticao);
-
-  if(conflitoRepeticao){
-    alert(`Conflito encontrado no dia ${formatarDataComanda(dadosRepeticao.data)} às ${dadosRepeticao.horario}. A repetição foi bloqueada.`);
-    return;
-  }
-
-}
         agendamentosParaInserir.push({
           ...dados,
           data: formatarDataISO(dataAtual),
@@ -7591,9 +7579,34 @@ if(politica("agenda.bloquear_conflito_profissional", true)){
 
     }
 
-    resposta = await supabaseClient
-      .from("agendamentos")
-      .insert(agendamentosParaInserir);
+    if(!repetir){
+      resposta = await supabaseClient.from("agendamentos").insert(agendamentosParaInserir);
+    }else{
+      if(window.salvandoRecorrenciaAgenda) return;
+      window.salvandoRecorrenciaAgenda=true;
+      try{
+        for(const ocorrencia of agendamentosParaInserir){
+          let erro;
+          try{
+            ({error:erro}=await supabaseClient.from("agendamentos").insert(ocorrencia));
+          }catch(e){erro=e;}
+          if(!erro){datasSalvasRecorrencia.push(ocorrencia.data);continue;}
+          if(erro.code==="23P01"){
+            conflitosRecorrencia.push(formatarDataComanda(ocorrencia.data)+" às "+ocorrencia.horario);
+            continue;
+          }
+          erroRecorrencia={data:ocorrencia.data,mensagem:erro.message||"Falha na gravação."};
+          break;
+        }
+      }finally{window.salvandoRecorrenciaAgenda=false;}
+      const mensagemRecorrencia=()=>[
+        datasSalvasRecorrencia.length+" agendamento(s) confirmado(s) pelo sistema.",
+        conflitosRecorrencia.length?"Horários ocupados, não agendados: "+conflitosRecorrencia.join("; ")+".":"",
+        erroRecorrencia?"A série foi interrompida em "+formatarDataComanda(erroRecorrencia.data)+": "+erroRecorrencia.mensagem+" Confira essa data na agenda antes de tentar novamente.":""
+      ].filter(Boolean).join("\n\n");
+      if(!datasSalvasRecorrencia.length){alert(mensagemRecorrencia());return;}
+      resposta={error:null,mensagemRecorrencia:mensagemRecorrencia()};
+    }
 
   }
 
@@ -7624,11 +7637,13 @@ await registrarHistoricoOperacao(
     valor: dados.total,
     recorrente: repetir,
     repetir_ate: repetirAte || null,
-    intervalo_dias: repetir ? intervaloDias : null
+    intervalo_dias: repetir ? intervaloDias : null,
+    datas_salvas: datasSalvasRecorrencia,
+    conflitos: conflitosRecorrencia
   }
 );
 
-alert("Agendamento salvo com sucesso.");
+alert(resposta.mensagemRecorrencia || "Agendamento salvo com sucesso.");
 }
 
 function formatarHorarioBonito(horario){
